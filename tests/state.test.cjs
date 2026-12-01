@@ -5,6 +5,10 @@ const os=require('node:os');
 const path=require('node:path');
 const {StateStore,validateState,resolveAsset}=require('../desktop/state.cjs');
 const state=()=>({settings:{alwaysOnTop:true,launchAtLogin:false},layout:{version:1,items:[{id:'custom-one',type:'app'}],customApps:[{id:'custom-one',name:'Editor',kind:'file',target:'C:\\Apps\\Editor.lnk'}],aliases:{}}});
+test('preserves either supported backdrop preference and rejects unknown modes',()=>{
+  for(const mode of ['snapshot','native']){const value=state();value.settings.backdropMode=mode;assert.equal(validateState(value).settings.backdropMode,mode);}
+  const value=state();value.settings.backdropMode='untrusted';assert.equal(validateState(value).settings.backdropMode,undefined);
+});
 test('rejects duplicate references and executable URL protocols',()=>{
   const value=state();value.layout.items.push(value.layout.items[0]);assert.throws(()=>validateState(value));
   const bad=state();bad.layout.customApps[0].kind='url';bad.layout.customApps[0].target='javascript:alert(1)';assert.throws(()=>validateState(bad));

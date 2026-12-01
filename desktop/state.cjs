@@ -44,7 +44,7 @@ function validateState(input){
   const ranges={iconSize:[36,80],spacing:[8,36],textSize:[10,16],blur:[0,30],pigTransparency:[0,100],speed:[70,150],merge:[45,85]};
   for(const [key,[min,max]]of Object.entries(ranges))if(Number.isFinite(input.settings[key]))settings[key]=Math.max(min,Math.min(max,input.settings[key]));
   for(const key of ['alwaysOnTop','launchAtLogin','autoRepair','showNames'])if(typeof input.settings[key]==='boolean')settings[key]=input.settings[key];
-  for(const [key,values]of Object.entries({mascot:['pig','rabbit','cat','bear','duck','panda','fox'],cover:['mosaic','stack'],textColor:['auto','light','dark']}))if(values.includes(input.settings[key]))settings[key]=input.settings[key];
+  for(const [key,values]of Object.entries({mascot:['pig','rabbit','cat','bear','duck','panda','fox'],cover:['mosaic','stack'],textColor:['auto','light','dark'],backdropMode:['snapshot','native']}))if(values.includes(input.settings[key]))settings[key]=input.settings[key];
   return {settings,layout:{version:1,items,customApps,aliases}};
 }
 class StateStore{

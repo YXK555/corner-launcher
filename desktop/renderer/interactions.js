@@ -1,6 +1,6 @@
 // Native launcher UI; layout is restored before the first visible frame.
 const appById = new Map(apps.map(app => [app.id, app]));
-const defaultSettings = { iconSize:54,spacing:19,textSize:12,blur:18,pigTransparency:0,speed:100,merge:58,showNames:true,textColor:'auto',cover:'mosaic',alwaysOnTop:true,mascot:'pig',launchAtLogin:false,autoRepair:true };
+const defaultSettings = { iconSize:54,spacing:19,textSize:12,blur:18,pigTransparency:0,speed:100,merge:58,showNames:true,textColor:'auto',cover:'mosaic',alwaysOnTop:true,mascot:'pig',launchAtLogin:false,autoRepair:true,backdropMode:'snapshot' };
 let settings = { ...defaultSettings };
 let items = [];
 let opened = false;
@@ -41,6 +41,7 @@ function sanitizeSettings(value) {
   if (['pig','rabbit','cat','bear','duck','panda','fox'].includes(value.mascot)) result.mascot = value.mascot;
   if (['auto','light','dark'].includes(value.textColor)) result.textColor = value.textColor;
   if (['mosaic','stack'].includes(value.cover)) result.cover = value.cover;
+  if (['snapshot','native'].includes(value.backdropMode)) result.backdropMode = value.backdropMode;
   return result;
 }
 function saveSettings() { queueNativeSave(true); }
@@ -79,6 +80,7 @@ function syncSettingsControls() {
     const output = settingsDialog.querySelector(`[data-output="${key}"]`);
     if (output) output.value = settings[key] + (['speed','merge','pigTransparency'].includes(key) ? '%' : ' px');
   }
+  syncBackdropModeControls();
 }
 function frostBounds(toolbarBox, gridBox, width, height) {
   return {
@@ -90,10 +92,14 @@ function updateFrostBounds() {
   const bounds = frostBounds(toolbar.getBoundingClientRect(),grid.getBoundingClientRect(),innerWidth,innerHeight);
   regionFrost.style.width = bounds.width + 'px';
   regionFrost.style.height = bounds.height + 'px';
+  if(typeof sendNativeFrostArea==='function')sendNativeFrostArea(nativeFrostVisible);
 }
 function animateFrost(show) {
+  nativeFrostVisible=show;
+  sendNativeFrostArea(show,show?420:240);
+  const native=backdropStatus.effective==='native';
   const hidden = { opacity:0,backdropFilter:'blur(0px)',transform:'scale(.97)' };
-  const visible = { opacity:1,backdropFilter:`blur(${settings.blur}px)`,transform:'scale(1)' };
+  const visible = { opacity:1,backdropFilter:native?'none':`blur(${settings.blur}px)`,transform:'scale(1)' };
   return animate(regionFrost, show ? [hidden,visible] : [visible,hidden], {
     duration:420,fill:show ? 'backwards' : 'forwards'
   });

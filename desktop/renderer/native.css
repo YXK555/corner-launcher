@@ -8,11 +8,15 @@ body{color:#f6f9f8}
 #backdropImage{position:absolute;left:0;top:0;width:100vw;height:100vh;max-width:none;object-fit:fill;filter:blur(var(--blur));pointer-events:none;user-select:none}
 #backdropImage:not([src]){display:none}
 .region-frost::after{content:"";position:absolute;inset:0;background:rgba(17,27,32,.055);pointer-events:none}
+.native-frost .region-frost{background:transparent!important;backdrop-filter:none!important}
+.native-frost .region-frost::after,.native-frost #backdropImage{display:none!important}
 .app-icon{object-fit:contain}
 .group-cover img{width:calc(var(--icon-size) * .45);height:calc(var(--icon-size) * .45);object-fit:contain;filter:drop-shadow(0 2px 2px #15272d33)}
 .group-cover.stack img{position:absolute;left:calc(var(--icon-size) * .14);top:calc(var(--icon-size) * .09);width:calc(var(--icon-size) * .72);height:calc(var(--icon-size) * .72);transform:translate(calc(var(--i) * var(--icon-size) * .074),calc(var(--i) * var(--icon-size) * .074)) rotate(calc(var(--i)*-7deg))}
 dialog{max-height:calc(100vh - 32px);overflow:auto}
-.settings-panel{max-height:calc(100vh - 70px)}
+.settings-panel{left:62px;right:auto;max-width:calc(100vw - 76px);max-height:calc(100vh - 70px);transform-origin:top left}
+#backdropMode{max-width:100%;font-size:11px}
+.setting-row input:disabled{opacity:.4;cursor:not-allowed}
 .import-tools{display:flex;gap:8px;margin:18px 0 12px}
 .import-tools input{flex:1;min-width:0;padding:10px 12px;border:1px solid #ceded4;background:#fff9;color:#244139;border-radius:9px;font-size:12px}
 .import-tools button,.import-sources button,.repair-actions button{background:#dfe8e3;color:#36564a;padding:8px 10px;border-radius:8px;font-size:11px}
@@ -32,5 +36,5 @@ dialog{max-height:calc(100vh - 32px);overflow:auto}
 .shortcut-details dd{overflow-wrap:anywhere;white-space:pre-line}
 .motion-modal .dialog-actions{flex-wrap:wrap}
 @media(max-width:850px){.grid{left:35px}}
-@media(max-width:560px){.grid{left:16px}.toolbar{left:49px;gap:2px}.group-heading{left:46px}.toolbar .search{width:90px}.import-list{grid-template-columns:1fr}}
+@media(max-width:560px){.grid{left:16px}.toolbar{left:49px;gap:2px}.group-heading{left:46px}.toolbar .search{width:90px}.import-list{grid-template-columns:1fr}.settings-panel{left:49px;max-width:calc(100vw - 63px)}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-delay:0ms!important;transition-duration:.01ms!important}}

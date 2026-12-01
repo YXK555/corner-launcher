@@ -26,7 +26,7 @@ function createBackdropLoader(win,capture,publish){
       }).catch(()=>{});
       return {generation:request,done:queue};
     },
-    cancel(){generation++;}
+    cancel(){return ++generation;}
   };
 }
 module.exports={expandWindow,createBackdropLoader};

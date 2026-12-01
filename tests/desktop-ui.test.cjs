@@ -203,9 +203,11 @@ function backdropHarness(expand) {
   const helper=native.slice(native.indexOf('function applyBackdrop('),native.indexOf('function nativeIconKey('));
   const opening=interactions.slice(interactions.indexOf('async function setOpen('),interactions.indexOf('function updateGuide('));
   const events=[],image={src:'',style:{},onload:null,complete:false,naturalWidth:0,getAttribute(){return this.src || null;},removeAttribute(){this.src='';},animate(_frames,options){events.push(['image-fade',options.duration]);return {finished:Promise.resolve(),cancel(){}};}};
-  const context={nativeReady:true,openRequested:false,opened:false,motionVersion:0,drag:null,currentGroup:null,backdropGeneration:null,earlyBackdropFrames:new Map(),backdropMotion:null,reduceMotion:{matches:false},hideContextMenu(){},resetSearch(){},setSettingsOpen(){},cancelSearch(){},notify(){},clearBackdrop(){image.src='';},applySettings(){},render(){},playEntrance(){events.push(['icons']);},updateGuide(){},animate(){return {finished:Promise.resolve(),cancel(){}};},animateFrost(){return {finished:Promise.resolve(),cancel(){}};},trigger:{setAttribute(){}},launcher:{classList:{remove(){},add(){}},getAnimations:()=>[]},toolbar:{},grid:{querySelectorAll:()=>[]},search:{focus(){}},settingsDialog:{},document:{getElementById:()=>image,querySelectorAll:()=>[]},window:{corner:{setExpanded:value=>value?expand():Promise.resolve(null)}}};
-  const api=vm.runInNewContext(helper+'\n'+opening+'\n({setOpen,receiveBackdrop});',context);
-  return {api,context,image,events};
+  const controls={backdropMode:{value:'snapshot'},nativeBackdropOption:{disabled:false},backdropModeNote:{textContent:''},blur:{disabled:false,value:18},blurModeNote:{textContent:'',hidden:true}};
+  const classes=new Set();
+  const context={nativeReady:true,openRequested:false,opened:false,motionVersion:0,drag:null,currentGroup:null,backdropGeneration:null,earlyBackdropFrames:new Map(),backdropMotion:null,backdropSupport:{native:true},backdropStatus:{requested:'snapshot',effective:'snapshot'},nativeFrostVisible:false,lastNativeFrostArea:null,settings:{speed:100,blur:18,backdropMode:'snapshot'},regionFrost:{style:{width:'720px',height:'480px'}},reduceMotion:{matches:false},hideContextMenu(){},resetSearch(){},setSettingsOpen(){},cancelSearch(){},notify(){},clearBackdrop(){image.src='';},applySettings(){},render(){},playEntrance(){events.push(['icons']);},updateGuide(){},animate(){return {finished:Promise.resolve(),cancel(){}};},animateFrost(){return {finished:Promise.resolve(),cancel(){}};},trigger:{setAttribute(){}},launcher:{classList:{remove(){},add(){}},getAnimations:()=>[]},toolbar:{},grid:{querySelectorAll:()=>[]},search:{focus(){}},settingsDialog:{},document:{getElementById:id=>id==='backdropImage'?image:controls[id],querySelectorAll:()=>[],documentElement:{classList:{toggle:(name,value)=>value?classes.add(name):classes.delete(name)}}},window:{corner:{setExpanded:value=>value?expand():Promise.resolve(null)}}};
+  const api=vm.runInNewContext(helper+'\n'+opening+'\n({setOpen,receiveBackdrop,...(typeof handleBackdropMode===\'function\'?{handleBackdropMode,syncBackdropModeControls,sendNativeFrostArea}: {})});',context);
+  return {api,context,image,events,controls,classes};
 }
 
 test('icons enter immediately after resize while a later backdrop fades independently',async()=>{
@@ -232,4 +234,61 @@ test('early backdrop delivery waits for its generation and closed or stale frame
   resolveResize();await reopening;assert.equal(h.image.src,'');
   h.api.receiveBackdrop({generation:8,image:'data:image/png;base64,b2xk'});assert.equal(h.image.src,'');
   h.api.receiveBackdrop({generation:9,image:'data:image/png;base64,Y3VycmVudA=='});assert.equal(h.image.src,'data:image/png;base64,Y3VycmVudA==');
+});
+
+test('background effect settings preserve the existing default and reject invalid modes',()=>{
+  const source=read('interactions.js');
+  const defaults=source.match(/const defaultSettings = [^\n]+/)[0];
+  const sanitize=source.slice(source.indexOf('function sanitizeSettings('),source.indexOf('function saveSettings('));
+  const validate=vm.runInNewContext(defaults+'\n'+sanitize+'\nsanitizeSettings;');
+  assert.equal(validate({blur:24}).backdropMode,'snapshot');
+  assert.equal(validate({backdropMode:'native'}).backdropMode,'native');
+  assert.equal(validate({backdropMode:'invalid'}).backdropMode,'snapshot');
+});
+
+test('native effect controls retain blur value and report unsupported or fallback status',()=>{
+  const h=backdropHarness(async()=>({generation:10,image:null}));
+  h.context.settings.backdropMode='native';h.context.backdropSupport={native:false,reason:'此系统不支持原生磨砂'};
+  h.api.syncBackdropModeControls();assert.equal(h.controls.nativeBackdropOption.disabled,true);assert.match(h.controls.backdropModeNote.textContent,/不支持/);
+  h.context.backdropSupport={native:true};
+  h.api.handleBackdropMode({requested:'native',effective:'native'});
+  assert.equal(h.controls.blur.disabled,true);assert.equal(h.controls.blur.value,18);assert.ok(h.classes.has('native-frost'));assert.match(h.controls.blurModeNote.textContent,/Windows/);
+  h.api.handleBackdropMode({requested:'native',effective:'snapshot',reason:'系统透明效果不可用'});
+  assert.equal(h.controls.backdropMode.value,'native');assert.equal(h.controls.blur.disabled,false);assert.equal(h.controls.blur.value,18);assert.ok(!h.classes.has('native-frost'));assert.match(h.controls.backdropModeNote.textContent,/已使用当前磨砂/);
+});
+
+test('native glass receives only the frost area and ignores snapshot mode updates',async()=>{
+  const h=backdropHarness(async()=>({generation:11,image:null,mode:'native'})),areas=[];
+  const interactions=read('interactions.js');
+  vm.runInNewContext(interactions.slice(interactions.indexOf('function animateFrost('),interactions.indexOf('function nameOf(')),h.context);
+  h.context.window.corner.setFrostArea=async area=>areas.push(area);
+  h.api.sendNativeFrostArea(true,420);assert.equal(areas.length,0);
+  await h.api.setOpen(true);
+  h.api.sendNativeFrostArea(true,420);
+  assert.ok(areas.some(area=>area.width===720 && area.height===480 && area.visible));
+  await h.api.setOpen(false);
+  assert.equal(areas.at(-1).visible,false);assert.equal(areas.at(-1).duration,240);
+});
+
+test('switching back to snapshot adopts its new generation and retains an early frame',async()=>{
+  const h=backdropHarness(async()=>({generation:12,image:null,mode:'native'}));await h.api.setOpen(true);
+  h.api.receiveBackdrop({generation:13,image:'data:image/png;base64,bmV3'});assert.equal(h.image.src,'');
+  h.api.handleBackdropMode({requested:'snapshot',effective:'snapshot',generation:13});
+  assert.equal(h.image.src,'data:image/png;base64,bmV3');
+  h.api.receiveBackdrop({generation:12,image:'data:image/png;base64,b2xk'});assert.equal(h.image.src,'data:image/png;base64,bmV3');
+});
+
+test('backdrop mode subscription precedes bootstrap and preserves the latest initialization event',async()=>{
+  const source=read('native.js'),logic=source.slice(source.indexOf('async function initializeNative('),source.lastIndexOf('initializeNative();'));
+  const handled=[],order=[],errors=[];let listener,finishBootstrap;
+  const first={requested:'native',effective:'native',generation:2},duringSetup={requested:'native',effective:'snapshot',generation:3,reason:'unavailable'};
+  const context={nativeReady:false,settings:{},backdropSupport:{},customApps:[],opened:false,openRequested:false,sanitizeSettings:value=>value,LauncherData:{validateLayout:value=>value},restoreLayout(){},loadLayout(){},applySettings(){listener(duringSetup);},setupConvenience(){},setupMascots(){},setupGroupTitle(){},setupShortcutRepair(){},setupNativePicker(){},render(){},refreshNativeIcons(){},receiveBackdrop(){},handleBackdropMode:status=>handled.push(status),trigger:{},document:{getElementById:()=>({textContent:'',classList:{add(){}}})},notify:message=>errors.push(message),window:{corner:{onBackdropMode(callback){order.push('subscribe');listener=callback;},bootstrap(){order.push('bootstrap');return new Promise(resolve=>{finishBootstrap=resolve;});},onBackdrop(){},onToggle(){},onDismiss(){},onBeforeQuit(){},setExpanded:async()=>null}}};
+  const initialize=vm.runInNewContext(logic+'\ninitializeNative;',context);
+  const pending=initialize();assert.deepEqual(order,['subscribe','bootstrap']);
+  listener({requested:'native',effective:'snapshot',generation:1});listener(first);
+  assert.deepEqual(handled,[]);
+  finishBootstrap({settings:{backdropMode:'native',autoRepair:false},backdropSupport:{native:true},backdropStatus:{requested:'snapshot',effective:'snapshot',generation:0},layout:{version:1,items:[],customApps:[],aliases:{}},firstRun:false});
+  await pending;
+  assert.deepEqual(errors,[]);assert.deepEqual(handled,[first,duringSetup]);assert.equal(context.nativeReady,true);
+  const live={requested:'native',effective:'native',generation:4};listener(live);assert.equal(handled.at(-1),live);
 });
