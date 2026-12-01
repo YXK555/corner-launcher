@@ -1,11 +1,10 @@
-const {app,BrowserWindow,BaseWindow,ipcMain,protocol,net,screen,globalShortcut,Tray,Menu,nativeImage,shell,dialog,desktopCapturer,session,nativeTheme}=require('electron');
+const {app,BrowserWindow,ipcMain,protocol,net,screen,globalShortcut,Tray,Menu,nativeImage,shell,dialog,desktopCapturer,session,nativeTheme}=require('electron');
 const path=require('node:path');
 const fs=require('node:fs/promises');
 const {pathToFileURL}=require('node:url');
 const {StateStore,validateState,resolveAsset,MAX_BYTES}=require('./state.cjs');
 const {createShortcutService}=require('./services/shortcuts.cjs');
 const {expandWindow,createBackdropLoader}=require('./window-state.cjs');
-const {createNativeFrost}=require('./native-frost.cjs');
 protocol.registerSchemesAsPrivileged([{scheme:'corner',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:false}}]);
 app.setName('Corner Launcher');
 app.setAppUserModelId('io.github.yxk555.cornerlauncher');
@@ -13,55 +12,13 @@ if(app.commandLine.hasSwitch('user-data-dir'))app.setPath('userData',path.resolv
 const single=app.requestSingleInstanceLock();
 if(!single){app.quit();}else{
   let win,tray,store,shortcuts,expanded=false,transition=false,quitting=false,dialogDepth=0;
-  let preferences={alwaysOnTop:true,launchAtLogin:false,backdropMode:'snapshot'},currentDisplay,lastBackdrop=null,hotkeyAvailable=false;
+  let preferences={alwaysOnTop:true,launchAtLogin:false},currentDisplay,lastBackdrop=null,hotkeyAvailable=false;
   let transitionQueue=Promise.resolve();
   let backdropLoader,currentBackdropGeneration=0;
-  let nativeFrost,nativeShown=false,modeVersion=0,lastFrostArea=null;
-  let backdropStatus={requested:'snapshot',effective:'snapshot'};
   let quitAcknowledged;
   const rendererRoot=path.join(__dirname,'renderer');
   const emit=(event,...args)=>{if(win&&!win.isDestroyed())win.webContents.send('corner:'+event,...args);};
   const smallBounds=()=>({x:currentDisplay.bounds.x,y:currentDisplay.bounds.y,width:64,height:64});
-  const backgroundStatus=()=>({...backdropStatus,generation:currentBackdropGeneration});
-  function restartBackdrop(){
-    nativeShown=false;nativeFrost?.hide({duration:0});
-    if(!expanded){backdropLoader.cancel();currentBackdropGeneration=0;lastBackdrop=null;return;}
-    currentBackdropGeneration=backdropStatus.effective==='native' ? backdropLoader.cancel() : backdropLoader.load(currentDisplay).generation;
-    lastBackdrop={generation:currentBackdropGeneration,image:null,mode:backdropStatus.effective};
-  }
-  async function configureBackdrop(){
-    const version=++modeVersion;
-    const requested=preferences.backdropMode==='native'?'native':'snapshot';
-    let effective='snapshot',reason;
-    if(requested==='native'){
-      if(!nativeFrost.supported)reason='原生磨砂需要 Windows 11 22H2 或更新版本，当前使用原有磨砂。';
-      else if(!nativeFrost.failed && await nativeFrost.prepare())effective='native';
-      else reason='原生磨砂暂时无法启用，已使用原有磨砂。';
-    }
-    if(version!==modeVersion)return backgroundStatus();
-    const changed=backdropStatus.effective!==effective;
-    backdropStatus={requested,effective,...(reason?{reason}:{})};
-    if(changed)restartBackdrop();
-    emit('backdrop-mode',backgroundStatus());
-    return backgroundStatus();
-  }
-  function positionFrostArea(){
-    if(!lastFrostArea || backdropStatus.effective!=='native')return false;
-    const area=currentDisplay.workArea;
-    return nativeFrost.setArea({x:area.x,y:area.y,width:Math.max(64,Math.min(area.width,Math.ceil(lastFrostArea.width))),height:Math.max(64,Math.min(area.height,Math.ceil(lastFrostArea.height))),scaleFactor:currentDisplay.scaleFactor});
-  }
-  function updateFrostArea(value){
-    if(!value || !Number.isFinite(value.width) || !Number.isFinite(value.height) || typeof value.visible!=='boolean')throw Error('磨砂区域无效');
-    if(backdropStatus.effective!=='native')return false;
-    lastFrostArea={width:value.width,height:value.height};if(!positionFrostArea())return false;
-    const visible=expanded && value.visible;
-    if(visible!==nativeShown){
-      nativeShown=visible;
-      const duration=Number.isFinite(value.duration)?Math.max(0,Math.min(600,value.duration)):160;
-      if(visible)nativeFrost.show({duration});else nativeFrost.hide({duration});
-    }
-    return true;
-  }
   async function backdrop(display){
     let timeout;
     try{
@@ -92,9 +49,9 @@ if(!single){app.quit();}else{
           currentDisplay=screen.getDisplayMatching(win.getBounds());
           expandWindow(win,currentDisplay.workArea);
           expanded=true;
-          restartBackdrop();
+          currentBackdropGeneration=backdropLoader.load(currentDisplay).generation;
+          lastBackdrop={generation:currentBackdropGeneration,image:null};
         }else{
-          nativeShown=false;nativeFrost?.hide({duration:0});
           backdropLoader.cancel();currentBackdropGeneration=0;
           expanded=false;win.setBounds(smallBounds());
           win.setAlwaysOnTop(preferences.alwaysOnTop!==false,'floating');
@@ -124,11 +81,9 @@ if(!single){app.quit();}else{
       if(!app.isPackaged&&checked.launchAtLogin)throw Error('开机启动在安装后的正式版本中可用');
       app.setLoginItemSettings({openAtLogin:checked.launchAtLogin,path:process.execPath,args:[]});
     }
-    const previousMode=preferences.backdropMode;
     preferences={...preferences,...checked};
     if(!expanded){win.setAlwaysOnTop(preferences.alwaysOnTop!==false,'floating');if(preferences.alwaysOnTop===false)win.moveBottom();}
-    if(previousMode!==preferences.backdropMode)await configureBackdrop();
-    return {...preferences,backdropStatus:backgroundStatus()};
+    return preferences;
   }
   app.on('second-instance',()=>toggle(true));
   app.whenReady().then(async()=>{
@@ -143,29 +98,21 @@ if(!single){app.quit();}else{
     session.defaultSession.webRequest.onBeforeRequest((details,callback)=>callback({cancel:!details.url.startsWith('corner://app/')&&!details.url.startsWith('data:')&&!details.url.startsWith('file:')}));
     win=new BrowserWindow({...smallBounds(),title:'角落启动器',frame:false,transparent:true,backgroundColor:'#00000000',show:false,resizable:false,movable:false,skipTaskbar:true,hasShadow:false,alwaysOnTop:preferences.alwaysOnTop!==false,fullscreenable:false,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,spellcheck:false}});
     backdropLoader=createBackdropLoader(win,backdrop,value=>{
-      if(!expanded || backdropStatus.effective!=='snapshot' || value.generation!==currentBackdropGeneration)return;
+      if(!expanded || value.generation!==currentBackdropGeneration)return;
       lastBackdrop=value;emit('backdrop',value);
     });
-    nativeFrost=createNativeFrost({BaseWindow,owner:win,onFailure:()=>{
-      if(backdropStatus.effective!=='native')return;
-      backdropStatus={requested:preferences.backdropMode,effective:'snapshot',reason:'原生磨砂暂时无法启用，已使用原有磨砂。'};
-      restartBackdrop();emit('backdrop-mode',backgroundStatus());
-    }});
-    // Preparing the optional glass renderer must never delay the mascot or UI.
-    configureBackdrop();
     shortcuts=createShortcutService({shell,app,nativeImage});
     win.setMenu(null);
     win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
     win.webContents.on('will-navigate',event=>event.preventDefault());
     win.webContents.on('will-attach-webview',event=>event.preventDefault());
-    win.webContents.on('render-process-gone',()=>{if(!quitting){nativeShown=false;nativeFrost.hide({duration:0});backdropLoader.cancel();currentBackdropGeneration=0;lastBackdrop=null;expanded=false;win.setBounds(smallBounds());win.reload();}});
+    win.webContents.on('render-process-gone',()=>{if(!quitting){backdropLoader.cancel();currentBackdropGeneration=0;lastBackdrop=null;expanded=false;win.setBounds(smallBounds());win.reload();}});
     win.on('blur',()=>{setTimeout(()=>{if(win&&!win.isDestroyed()&&!win.isFocused()&&expanded&&!transition&&!dialogDepth)emit('dismiss');},150);});
     win.on('close',event=>{if(!quitting){event.preventDefault();emit('dismiss');}});
-    handle('bootstrap',async()=>({...await store.load(),version:app.getVersion(),hotkeyAvailable,systemDark:nativeTheme.shouldUseDarkColors,backdropSupport:{native:nativeFrost.supported,...(!nativeFrost.supported?{reason:'需要 Windows 11 22H2 或更新版本'}:{})},backdropStatus:backgroundStatus()}));
+    handle('bootstrap',async()=>({...await store.load(),version:app.getVersion(),hotkeyAvailable,systemDark:nativeTheme.shouldUseDarkColors}));
     handle('save',value=>store.save(value));
     handle('ready-to-quit',()=>{quitAcknowledged?.();});
     handle('expanded',setExpanded);handle('backdrop',()=>lastBackdrop);
-    handle('frost-area',updateFrostArea);
     handle('preferences',setPreferences);
     handle('scan',()=>shortcuts.scan());
     handle('pick',kind=>withDialog(async()=>{
@@ -199,7 +146,7 @@ if(!single){app.quit();}else{
     tray.setContextMenu(Menu.buildFromTemplate([{label:'展开 / 收起',click:()=>toggle(true)},{type:'separator'},{label:'退出角落启动器',click:()=>app.quit()}]));
     tray.on('click',()=>toggle(true));
     screen.on('display-removed',()=>{currentDisplay=screen.getPrimaryDisplay();if(expanded)emit('dismiss');else win.setBounds(smallBounds());});
-    screen.on('display-metrics-changed',()=>{currentDisplay=screen.getDisplayNearestPoint({x:win.getBounds().x,y:win.getBounds().y});win.setBounds(expanded?currentDisplay.workArea:smallBounds());if(expanded)positionFrostArea();});
+    screen.on('display-metrics-changed',()=>{currentDisplay=screen.getDisplayNearestPoint({x:win.getBounds().x,y:win.getBounds().y});win.setBounds(expanded?currentDisplay.workArea:smallBounds());});
     win.once('ready-to-show',()=>{if(!transition&&!expanded){win.showInactive();if(preferences.alwaysOnTop===false)win.moveBottom();}});
     await win.loadURL('corner://app/index.html');
   }).catch(error=>{dialog.showErrorBox('角落启动器无法启动',error.message);quitting=true;app.quit();});
@@ -208,7 +155,6 @@ if(!single){app.quit();}else{
     if(quitting)return;
     event.preventDefault();quitting=true;globalShortcut.unregisterAll();
     backdropLoader?.cancel();
-    nativeFrost?.destroy();
     const flushed=new Promise(resolve=>{const timer=setTimeout(resolve,2000);quitAcknowledged=()=>{clearTimeout(timer);resolve();};emit('before-quit');});
     flushed.then(()=>store?.pending).catch(()=>{}).finally(()=>app.quit());
   });

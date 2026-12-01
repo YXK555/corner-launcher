@@ -13,10 +13,6 @@ let scanError='';
 let backdropGeneration=null;
 const earlyBackdropFrames=new Map();
 let backdropMotion=null;
-let backdropSupport={native:false};
-let backdropStatus={requested:'snapshot',effective:'snapshot'};
-let nativeFrostVisible=false;
-let lastNativeFrostArea=null;
 
 function queueNativeSave(preferences=false) {
   if(!nativeReady)return;
@@ -31,20 +27,13 @@ function flushNativeSave() {
   const preferences=savePreferences;savePreferences=false;
   saveQueue=saveQueue.catch(()=>{}).then(async()=>{
     // The main process owns atomic persistence and the OS preferences.
-    if(preferences) {
-      const applied=await window.corner.setPreferences(state.settings);
-      if(applied?.backdropStatus)handleBackdropMode(applied.backdropStatus);
-      if(['snapshot','native'].includes(applied?.backdropMode) && applied.backdropMode!==state.settings.backdropMode) {
-        if(settings.backdropMode===state.settings.backdropMode)settings.backdropMode=applied.backdropMode;
-        state.settings.backdropMode=applied.backdropMode;syncBackdropModeControls();
-      }
-    }
+    if(preferences)await window.corner.setPreferences(state.settings);
     await window.corner.save(state);
   }).catch(error=>notify('保存失败：'+error.message+'。可在设置中导出备份。',6500));
   return saveQueue;
 }
 function applyBackdrop(value) {
-  if(!openRequested || backdropStatus.effective==='native' || value?.generation!==backdropGeneration)return;
+  if(!openRequested || value?.generation!==backdropGeneration)return;
   const img=document.getElementById('backdropImage');
   const image=value?.image;
   if(typeof image!=='string' || !/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(image) || img.getAttribute('src')===image)return;
@@ -52,7 +41,7 @@ function applyBackdrop(value) {
   backdropMotion?.cancel();backdropMotion=null;
   img.style.opacity='0';
   img.onload=()=>{
-    if(!openRequested || backdropStatus.effective==='native' || backdropGeneration!==generation || img.getAttribute('src')!==image)return;
+    if(!openRequested || backdropGeneration!==generation || img.getAttribute('src')!==image)return;
     img.onload=null;img.style.opacity='1';
     const motion=img.animate([{opacity:0},{opacity:1}],{duration:reduceMotion.matches?1:140,easing:'ease-out'});
     backdropMotion=motion;
@@ -70,10 +59,6 @@ function beginBackdropOpening(){backdropGeneration=null;earlyBackdropFrames.clea
 function stopBackdropUpdates(){backdropGeneration=null;earlyBackdropFrames.clear();document.getElementById('backdropImage').onload=null;}
 function acceptBackdropGeneration(value) {
   if(!openRequested || !Number.isSafeInteger(value?.generation))return;
-  if(['snapshot','native'].includes(value.mode) && value.mode!==backdropStatus.effective) {
-    handleBackdropMode({requested:settings.backdropMode,effective:value.mode,generation:value.generation});return;
-  }
-  if(backdropStatus.effective==='native')return;
   backdropGeneration=value.generation;
   const early=earlyBackdropFrames.get(backdropGeneration);
   earlyBackdropFrames.clear();
@@ -81,57 +66,12 @@ function acceptBackdropGeneration(value) {
 }
 function receiveBackdrop(value) {
   if(!openRequested || !Number.isSafeInteger(value?.generation))return;
-  if(backdropGeneration===null || backdropStatus.effective==='native' || value.generation>backdropGeneration) {
+  if(backdropGeneration===null) {
     earlyBackdropFrames.set(value.generation,value);
     if(earlyBackdropFrames.size>4)earlyBackdropFrames.delete(Math.min(...earlyBackdropFrames.keys()));
     return;
   }
   if(value.generation===backdropGeneration)applyBackdrop(value);
-}
-function syncBackdropModeControls() {
-  const select=document.getElementById('backdropMode'),option=document.getElementById('nativeBackdropOption');
-  const note=document.getElementById('backdropModeNote'),blur=document.getElementById('blur'),blurNote=document.getElementById('blurModeNote');
-  const native=backdropStatus.effective==='native';
-  if(select)select.value=settings.backdropMode || 'snapshot';
-  if(option)option.disabled=backdropSupport.native!==true;
-  if(blur)blur.disabled=native;
-  if(blurNote){blurNote.hidden=!native;blurNote.textContent=native?'原生模式的模糊由 Windows 控制。':'';}
-  if(note) {
-    if(backdropStatus.requested==='native' && !native) {
-      const reason=(backdropStatus.reason || '当前系统暂时无法启用原生磨砂').replace(/原有磨砂/g,'当前磨砂').replace(/[。；，,\s]+$/u,'');
-      note.textContent=reason+(/(?:已使用|当前使用)当前磨砂/.test(reason)?'。':'，已使用当前磨砂。');
-    }
-    else if(backdropSupport.native!==true)note.textContent=(backdropSupport.reason || '此系统不支持 Windows 原生磨砂')+'。当前磨砂仍可正常使用。';
-    else if(native)note.textContent='原生效果带有系统色调，边缘逐渐淡出；外观取决于 Windows 11 的透明效果设置。';
-    else note.textContent='当前磨砂保留柔和边缘，背景在每次展开时更新。可切换原生模式直接对比。';
-  }
-  document.documentElement?.classList.toggle('native-frost',native);
-}
-function sendNativeFrostArea(visible=nativeFrostVisible,duration=0) {
-  if(!nativeReady || backdropStatus.effective!=='native' || !window.corner.setFrostArea)return;
-  const width=Math.round(parseFloat(regionFrost.style.width) || 0),height=Math.round(parseFloat(regionFrost.style.height) || 0);
-  if(width<1 || height<1)return;
-  const key=[width,height,!!visible].join('|');
-  if(key===lastNativeFrostArea)return;
-  lastNativeFrostArea=key;
-  const area={width,height,visible:!!visible,duration:reduceMotion.matches?0:Math.round(duration*100/settings.speed)};
-  try {Promise.resolve(window.corner.setFrostArea(area)).catch(error=>notify('原生磨砂区域更新失败：'+error.message,4500));}
-  catch(error){notify('原生磨砂区域更新失败：'+error.message,4500);}
-}
-function handleBackdropMode(status) {
-  if(!status || !['snapshot','native'].includes(status.effective))return;
-  const changed=status.effective!==backdropStatus.effective;
-  if(changed && backdropStatus.effective==='native')sendNativeFrostArea(false,0);
-  backdropStatus={requested:['snapshot','native'].includes(status.requested)?status.requested:settings.backdropMode,effective:status.effective,...(typeof status.reason==='string'?{reason:status.reason}:{})};
-  if(changed)lastNativeFrostArea=null;
-  syncBackdropModeControls();
-  if(status.effective==='native') {
-    if(changed){stopBackdropUpdates();clearBackdrop();}
-    nativeFrostVisible=opened && openRequested;
-    sendNativeFrostArea(nativeFrostVisible,140);
-  } else if(openRequested && Number.isSafeInteger(status.generation) && status.generation!==backdropGeneration) {
-    backdropGeneration=null;clearBackdrop();acceptBackdropGeneration(status);
-  }
 }
 function nativeIconKey(entry){return [entry.kind,entry.target,entry.resolvedTarget || '',entry.iconLocation || ''].join('\u0000');}
 async function refreshNativeIcons() {
@@ -263,25 +203,13 @@ function setupNativePicker() {
 async function initializeNative() {
   if(!window.corner){document.getElementById('toast').textContent='请通过桌面应用启动。';document.getElementById('toast').classList.add('show');return;}
   try {
-    let pendingBackdropStatus=null;
-    window.corner.onBackdropMode?.(status=>{
-      if(!status || !['snapshot','native'].includes(status.effective))return;
-      if(nativeReady)handleBackdropMode(status);
-      else pendingBackdropStatus=status;
-    });
     const initial=await window.corner.bootstrap();
     settings=sanitizeSettings(initial.settings);
-    backdropSupport={native:initial.backdropSupport?.native===true,...(typeof initial.backdropSupport?.reason==='string'?{reason:initial.backdropSupport.reason}:{})};
-    if(!backdropSupport.native && settings.backdropMode==='native')settings.backdropMode='snapshot';
-    const initialBackdropStatus=pendingBackdropStatus || initial.backdropStatus;
-    if(initialBackdropStatus)handleBackdropMode(initialBackdropStatus);
     const restored=initial.layout || {version:1,items:[],customApps:[],aliases:{}};
     restoreLayout(LauncherData.validateLayout(restored));
     loadLayout();applySettings();
     setupConvenience();setupMascots();setupGroupTitle();setupShortcutRepair();setupNativePicker();
     nativeReady=true;
-    if(pendingBackdropStatus && pendingBackdropStatus!==initialBackdropStatus)handleBackdropMode(pendingBackdropStatus);
-    pendingBackdropStatus=null;
     render();
     document.getElementById('versionInfo').textContent='角落启动器 '+(initial.version || '');
     window.corner.onBackdrop(receiveBackdrop);
