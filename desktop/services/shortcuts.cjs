@@ -161,7 +161,82 @@ async function mapLimit(items, limit, fn) {
   return results;
 }
 
+function createShortcutResolver(resolvePaths, { stat = fs.stat, maxEntries = 1000 } = {}) {
+  const cache = new Map(), inFlight = new Map();
+  const capacity = Math.max(1, Math.min(MAX_ENTRIES, Math.floor(maxEntries) || 1000));
+  let queued = [], scheduled = false;
+  async function signature(target) {
+    try {
+      const value = await stat(target, { bigint: true });
+      return value.isFile() ? [value.mtimeNs, value.ctimeNs, value.size, value.ino].join(':') : null;
+    } catch { return null; }
+  }
+  function releaseJob(job) {
+    if (inFlight.get(job.flightKey) === job) inFlight.delete(job.flightKey);
+  }
+  async function runBatch(jobs) {
+    try {
+      const response = await resolvePaths(jobs.map(job => job.target));
+      const items = new Map((response.items || []).map(item => [canonical(item.path), item]));
+      await mapLimit(jobs, 8, async job => {
+        // A shortcut may be rewritten while PowerShell is reading it. Do not
+        // publish or cache metadata whose file identity has since changed.
+        const current = await signature(job.target);
+        const item = current === job.signature ? items.get(job.key) : undefined;
+        if (item?.exists && !item.error) {
+          cache.delete(job.key);cache.set(job.key, { signature: current, item: { ...item } });
+          while (cache.size > capacity) cache.delete(cache.keys().next().value);
+        }
+        releaseJob(job);job.resolve(item);
+      });
+    } catch (error) { for (const job of jobs) { releaseJob(job);job.reject(error); } }
+    finally { for (const job of jobs) releaseJob(job); }
+  }
+  async function flush() {
+    const requests = queued;queued = [];scheduled = false;
+    try {
+      const targets = new Map();
+      for (const request of requests) for (const target of request.paths) targets.set(canonical(target), target);
+      const snapshots = await mapLimit([...targets], 8, async ([key, target]) => ({ key, target, signature: await signature(target) }));
+      const waits = new Map(), jobs = [];
+      for (const snapshot of snapshots) {
+        const cached = cache.get(snapshot.key);
+        if (snapshot.signature && cached?.signature === snapshot.signature) {
+          cache.delete(snapshot.key);cache.set(snapshot.key, cached);
+          waits.set(snapshot.key, Promise.resolve(cached.item));continue;
+        }
+        cache.delete(snapshot.key);
+        if (!snapshot.signature) { waits.set(snapshot.key, Promise.resolve(undefined));continue; }
+        const flightKey = snapshot.key + '\u0000' + snapshot.signature;
+        let job = inFlight.get(flightKey);
+        if (!job) {
+          job = { ...snapshot, flightKey };
+          job.promise = new Promise((resolve, reject) => { job.resolve = resolve;job.reject = reject; });
+          inFlight.set(flightKey, job);jobs.push(job);
+        }
+        waits.set(snapshot.key, job.promise);
+      }
+      for (const request of requests) {
+        Promise.all(request.paths.map(target => waits.get(canonical(target))))
+          .then(items => request.resolve({ items: items.filter(Boolean).map(item => ({ ...item })) }), request.reject);
+      }
+      for (let index = 0; index < jobs.length; index += MAX_ENTRIES) void runBatch(jobs.slice(index, index + MAX_ENTRIES));
+    } catch (error) { for (const request of requests) request.reject(error); }
+  }
+  return paths => {
+    if (!Array.isArray(paths) || paths.length > MAX_ENTRIES) return Promise.reject(new TypeError('路径列表无效。'));
+    try { for (const target of paths) if (validateTarget(target).kind !== 'local' || !isShortcut(target)) throw new TypeError('只能解析本地快捷方式。'); }
+    catch (error) { return Promise.reject(error); }
+    return new Promise((resolve, reject) => {
+      queued.push({ paths: [...paths], resolve, reject });
+      // Batch requests from the same event-loop turn without a timed delay.
+      if (!scheduled) { scheduled = true;setImmediate(flush); }
+    });
+  };
+}
+
 function createShortcutService({ shell, app, nativeImage } = {}) {
+  const resolveShortcuts = createShortcutResolver(paths => runPowerShell('resolve', { paths }));
   const knownEntries = new Map();
   const iconCache = new Map();
   const resourceIconCache = new Map();
@@ -267,7 +342,7 @@ function createShortcutService({ shell, app, nativeImage } = {}) {
     const links = entries.filter(entry => entry.kind !== 'url' && isShortcut(entry.target));
     const resolved = new Map();
     if (links.length) {
-      try { for (const item of (await runPowerShell('resolve', { paths: links.map(entry => entry.target) })).items || []) if (item.exists && !item.error) resolved.set(canonical(item.path), item); }
+      try { for (const item of (await resolveShortcuts(links.map(entry => entry.target))).items || []) if (item.exists && !item.error) resolved.set(canonical(item.path), item); }
       catch { /* Persisted resolved metadata is still useful when WScript is unavailable. */ }
     }
     const fresh = entries.map(entry => {
@@ -345,7 +420,7 @@ function createShortcutService({ shell, app, nativeImage } = {}) {
     const links = entries.filter(entry => entry.kind === 'file' && isShortcut(entry.target));
     const resolved = new Map();
     if (links.length) {
-      try { for (const item of (await runPowerShell('resolve', { paths: links.map(entry => entry.target) })).items || []) resolved.set(canonical(item.path), item); }
+      try { for (const item of (await resolveShortcuts(links.map(entry => entry.target))).items || []) resolved.set(canonical(item.path), item); }
       catch { /* Each item is still checked for existence below. */ }
     }
     const results = await mapLimit(entries, 8, async entry => {
@@ -423,4 +498,4 @@ function createShortcutService({ shell, app, nativeImage } = {}) {
   return { scan, pickEntries, launch, reveal, inspect, repair, icons };
 }
 
-module.exports = { createShortcutService, validateTarget, validateEntry, validateEntries, identityKey, shortcutSource, parseIconLocation, chooseRepairCandidate, runPowerShell };
+module.exports = { createShortcutService, createShortcutResolver, validateTarget, validateEntry, validateEntries, identityKey, shortcutSource, parseIconLocation, chooseRepairCandidate, runPowerShell };

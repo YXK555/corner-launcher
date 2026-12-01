@@ -61,10 +61,34 @@ const LauncherData = (() => {
     return {version:1,items,customApps,aliases};
   }
   class History {
-    constructor(value,limit=50){this.current=JSON.stringify(value);this.past=[];this.future=[];this.limit=limit;}
-    commit(value){const next=JSON.stringify(value);if(next===this.current)return false;this.past.push(this.current);if(this.past.length>this.limit)this.past.shift();this.current=next;this.future=[];return true;}
-    undo(){if(!this.past.length)return null;this.future.push(this.current);this.current=this.past.pop();return JSON.parse(this.current);}
-    redo(){if(!this.future.length)return null;this.past.push(this.current);this.current=this.future.pop();return JSON.parse(this.current);}
+    constructor(value,limit=50){this.snapshot=this.capture(value);this.past=[];this.future=[];this.limit=limit;}
+    capture(value){
+      // Image strings are immutable: each record can retain references instead of
+      // copying every base64 image into another serialized layout.
+      const icons=[];
+      const customApps=value.customApps?.map(app=>{
+        icons.push(typeof app.icon==='string'?app.icon:undefined);
+        if(typeof app.icon!=='string')return app;
+        const {icon,...metadata}=app;return metadata;
+      });
+      return {json:JSON.stringify(customApps?{...value,customApps}:value),icons};
+    }
+    restore(snapshot){
+      const value=JSON.parse(snapshot.json);
+      snapshot.icons.forEach((icon,index)=>{if(icon!==undefined)value.customApps[index].icon=icon;});
+      return value;
+    }
+    // Native icon hydration updates the current record without adding an undo step.
+    get current(){return JSON.stringify(this.restore(this.snapshot));}
+    set current(value){this.snapshot=this.capture(JSON.parse(value));}
+    commit(value){
+      const next=this.capture(value);
+      if(next.json===this.snapshot.json && next.icons.length===this.snapshot.icons.length && next.icons.every((icon,index)=>icon===this.snapshot.icons[index]))return false;
+      this.past.push(this.snapshot);if(this.past.length>this.limit)this.past.shift();
+      this.snapshot=next;this.future=[];return true;
+    }
+    undo(){if(!this.past.length)return null;this.future.push(this.snapshot);this.snapshot=this.past.pop();return this.restore(this.snapshot);}
+    redo(){if(!this.future.length)return null;this.past.push(this.snapshot);this.snapshot=this.future.pop();return this.restore(this.snapshot);}
   }
   return {matches,webURL,localPath,targetKey,safeIcon,metadata,validateLayout,History};
 })();

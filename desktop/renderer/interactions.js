@@ -9,6 +9,9 @@ let currentGroup = null;
 let coverStyle = settings.cover;
 let drag = null;
 let motionVersion = 0;
+let settingsInputFrame = 0;
+let settingsInputPending = false;
+let settingsCoverPending = false;
 let toastTimer;
 let suppressClickUntil = 0;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -90,6 +93,7 @@ function updateFrostBounds() {
   const bounds = frostBounds(toolbar.getBoundingClientRect(),grid.getBoundingClientRect(),innerWidth,innerHeight);
   regionFrost.style.width = bounds.width + 'px';
   regionFrost.style.height = bounds.height + 'px';
+  if (drag?.started) drag.targetDirty = true;
 }
 function animateFrost(show) {
   const hidden = { opacity:0,backdropFilter:'blur(0px)',transform:'scale(.97)' };
@@ -343,6 +347,7 @@ function playEntrance() {
 }
 async function setOpen(value) {
   if(!nativeReady)return;
+  if(!value)flushSettingsInput();
   openRequested=value;
   const version=++motionVersion;
   let backdropReply=null;
@@ -444,11 +449,12 @@ function moveDrag(event) {
   d.pointerVx = vx; d.pointerVy = vy;
   d.lastPointerTime = now; d.lastPointerX = event.clientX; d.lastPointerY = event.clientY;
   d.targetX = d.box.left + dx; d.targetY = d.box.top + dy;
-  updateDropTarget(d);
+  d.targetDirty = true;
 }
 function dragFrame(now) {
   const d = drag;
   if (!d?.started) return;
+  if (d.targetDirty) { updateDropTarget(d);d.targetDirty = false; }
   const dt = Math.min(.025, Math.max(.001, (now - d.lastTime) / 1000));
   d.lastTime = now;
   // A damped spring follows the pointer. Stretch is capped so targets stay readable.
@@ -467,7 +473,8 @@ function updateDropTarget(d) {
   const x = d.targetX + d.box.width / 2;
   const y = d.targetY + d.size / 2;
   let closest = null;
-  for (const cell of grid.querySelectorAll('.app')) {
+  const cells = [...grid.querySelectorAll('.app')];
+  for (const cell of cells) {
     if (cell.dataset.id === d.item.id) continue;
     // Hit testing uses the stable grid cell, never the animated icon inside it.
     const rect = cell.getBoundingClientRect();
@@ -475,11 +482,11 @@ function updateDropTarget(d) {
     const distance = Math.hypot(x - cx, y - cy);
     const mode = classifyDrop(x - cx, y - cy, !currentGroup, d.size, settings.merge / 100);
     if (!mode || (closest && distance >= closest.distance)) continue;
-    closest = { cell, distance, mode, cx, cy };
+    closest = { cell, rect, distance, mode, cx, cy };
   }
   d.target = closest ? currentItems().find(item => item.id === closest.cell.dataset.id) : null;
   d.mode = closest?.mode ?? null;
-  for (const cell of grid.querySelectorAll('.app')) {
+  for (const cell of cells) {
     const isTarget = cell === closest?.cell;
     cell.classList.toggle('swap-target', isTarget && d.mode === 'swap');
     cell.classList.toggle('merge-target', isTarget && d.mode === 'merge');
@@ -490,12 +497,12 @@ function updateDropTarget(d) {
   closest.cell.style.setProperty('--swap-x', offset.x + 'px');
   closest.cell.style.setProperty('--swap-y', offset.y + 'px');
   hint.textContent = d.mode === 'merge' ? (d.target.type === 'group' ? '松开加入组' : '松开成组') : '松开两两换位';
-  hint.style.left = (closest.cell.getBoundingClientRect().left - 4) + 'px';
-  hint.style.top = (closest.cell.getBoundingClientRect().bottom + 3) + 'px';
+  hint.style.left = (closest.rect.left - 4) + 'px';
+  hint.style.top = (closest.rect.bottom + 3) + 'px';
 }
 function releaseDrag(event) {
   if (!drag || event.pointerId !== drag.pointerId) return;
-  if (drag.started) moveDrag(event);
+  if (drag.started) { moveDrag(event);updateDropTarget(drag); }
   finishDrag(false);
 }
 function cancelDrag() { finishDrag(true); }
@@ -558,18 +565,33 @@ settingsButton.onclick = () => {
   setSettingsOpen(!settingsDesiredOpen);
 };
 document.getElementById('settingsClose').onclick = () => setSettingsOpen(false);
+function flushSettingsInput() {
+  cancelAnimationFrame(settingsInputFrame);settingsInputFrame = 0;
+  if (!settingsInputPending) return;
+  const cover = settingsCoverPending;
+  settingsInputPending = false;settingsCoverPending = false;
+  // Only a cover change rebuilds cells and consumes a position snapshot.
+  const before = cover ? capturePositions() : null;
+  applySettings();
+  if (cover) render(before);
+  saveSettings();
+}
 settingsDialog.addEventListener('input', event => {
   const key = event.target.dataset.setting;
   if (!key) return;
-  const before = capturePositions();
   settings[key] = event.target.type === 'checkbox' ? event.target.checked :
     event.target.type === 'range' ? Number(event.target.value) : event.target.value;
   settings = sanitizeSettings(settings);
-  applySettings();
-  if (key === 'cover') render(before);
-  saveSettings();
+  settingsInputPending = true;
+  settingsCoverPending ||= key === 'cover';
+  if (!settingsInputFrame) settingsInputFrame = requestAnimationFrame(flushSettingsInput);
+});
+settingsDialog.addEventListener('change', event => {
+  if (event.target.dataset.setting) flushSettingsInput();
 });
 document.getElementById('resetSettings').onclick = () => {
+  cancelAnimationFrame(settingsInputFrame);settingsInputFrame = 0;
+  settingsInputPending = false;settingsCoverPending = false;
   settings = { ...defaultSettings,launchAtLogin:settings.launchAtLogin,autoRepair:settings.autoRepair };
   applySettings();render();saveSettings();
 };
