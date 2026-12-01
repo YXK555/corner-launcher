@@ -86,23 +86,10 @@ function frostBounds(toolbarBox, gridBox, width, height) {
     height:Math.min(height, Math.max(toolbarBox.bottom + 32, gridBox.bottom + 36))
   };
 }
-function settingsPanelBounds(frostRight,viewportWidth) {
-  const margin=14,width=Math.min(310,Math.max(0,viewportWidth-margin*2));
-  return {left:Math.max(margin,Math.min(frostRight+12,viewportWidth-margin-width)),top:48,width};
-}
-function positionSettingsPanel() {
-  // Use layout bounds so the frost entrance's scale does not move the panel.
-  const right=(regionFrost.offsetLeft || 0)+(parseFloat(regionFrost.style.width) || 0);
-  const bounds=settingsPanelBounds(right,innerWidth);
-  settingsDialog.style.left=bounds.left+'px';
-  settingsDialog.style.top=bounds.top+'px';
-  settingsDialog.style.width=bounds.width+'px';
-}
 function updateFrostBounds() {
   const bounds = frostBounds(toolbar.getBoundingClientRect(),grid.getBoundingClientRect(),innerWidth,innerHeight);
   regionFrost.style.width = bounds.width + 'px';
   regionFrost.style.height = bounds.height + 'px';
-  positionSettingsPanel();
 }
 function animateFrost(show) {
   const hidden = { opacity:0,backdropFilter:'blur(0px)',transform:'scale(.97)' };

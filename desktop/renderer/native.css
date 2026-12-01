@@ -12,7 +12,7 @@ body{color:#f6f9f8}
 .group-cover img{width:calc(var(--icon-size) * .45);height:calc(var(--icon-size) * .45);object-fit:contain;filter:drop-shadow(0 2px 2px #15272d33)}
 .group-cover.stack img{position:absolute;left:calc(var(--icon-size) * .14);top:calc(var(--icon-size) * .09);width:calc(var(--icon-size) * .72);height:calc(var(--icon-size) * .72);transform:translate(calc(var(--i) * var(--icon-size) * .074),calc(var(--i) * var(--icon-size) * .074)) rotate(calc(var(--i)*-7deg))}
 dialog{max-height:calc(100vh - 32px);overflow:auto}
-.settings-panel{left:14px;right:auto;top:48px;max-width:calc(100vw - 28px);max-height:calc(100vh - 70px);transform-origin:top left}
+.settings-panel{left:auto;right:14px;top:48px;max-width:calc(100vw - 28px);max-height:calc(100vh - 70px);transform-origin:top right}
 .import-tools{display:flex;gap:8px;margin:18px 0 12px}
 .import-tools input{flex:1;min-width:0;padding:10px 12px;border:1px solid #ceded4;background:#fff9;color:#244139;border-radius:9px;font-size:12px}
 .import-tools button,.import-sources button,.repair-actions button{background:#dfe8e3;color:#36564a;padding:8px 10px;border-radius:8px;font-size:11px}
