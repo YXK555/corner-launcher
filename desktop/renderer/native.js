@@ -102,7 +102,7 @@ function syncBackdropModeControls() {
       note.textContent=reason+(/(?:已使用|当前使用)当前磨砂/.test(reason)?'。':'，已使用当前磨砂。');
     }
     else if(backdropSupport.native!==true)note.textContent=(backdropSupport.reason || '此系统不支持 Windows 原生磨砂')+'。当前磨砂仍可正常使用。';
-    else if(native)note.textContent='原生效果带有系统色调，边缘更清晰；外观取决于 Windows 11 的透明效果设置。';
+    else if(native)note.textContent='原生效果带有系统色调，边缘逐渐淡出；外观取决于 Windows 11 的透明效果设置。';
     else note.textContent='当前磨砂保留柔和边缘，背景在每次展开时更新。可切换原生模式直接对比。';
   }
   document.documentElement?.classList.toggle('native-frost',native);

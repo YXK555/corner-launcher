@@ -292,3 +292,23 @@ test('backdrop mode subscription precedes bootstrap and preserves the latest ini
   assert.deepEqual(errors,[]);assert.deepEqual(handled,[first,duringSetup]);assert.equal(context.nativeReady,true);
   const live={requested:'native',effective:'native',generation:4};listener(live);assert.equal(handled.at(-1),live);
 });
+
+test('settings panel follows the frost right edge with a gap and stays inside narrow viewports',()=>{
+  const source=read('interactions.js');
+  const logic=source.slice(source.indexOf('function settingsPanelBounds('),source.indexOf('function positionSettingsPanel('));
+  const bounds=vm.runInNewContext(logic+'\nsettingsPanelBounds;');
+  assert.deepEqual({...bounds(740,1440)},{left:752,top:48,width:310});
+  assert.deepEqual({...bounds(900,1100)},{left:776,top:48,width:310});
+  assert.deepEqual({...bounds(310,320)},{left:14,top:48,width:292});
+});
+
+test('frost size and viewport updates reposition the existing settings panel',()=>{
+  const source=read('interactions.js');
+  const logic=source.slice(source.indexOf('function frostBounds('),source.indexOf('function animateFrost('));
+  let gridRight=600;
+  const context={innerWidth:1440,innerHeight:900,toolbar:{getBoundingClientRect:()=>({right:340,bottom:40})},grid:{getBoundingClientRect:()=>({right:gridRight,bottom:480})},regionFrost:{offsetLeft:0,style:{}},settingsDialog:{style:{}}};
+  const update=vm.runInNewContext(logic+'\nupdateFrostBounds;',context);
+  update();assert.equal(context.settingsDialog.style.left,'644px');assert.equal(context.settingsDialog.style.width,'310px');
+  gridRight=800;update();assert.equal(context.settingsDialog.style.left,'844px');
+  context.innerWidth=1000;update();assert.equal(context.settingsDialog.style.left,'676px');assert.equal(context.settingsDialog.style.top,'48px');
+});

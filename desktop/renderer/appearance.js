@@ -61,7 +61,7 @@ async function setSettingsOpen(value) {
   for(const animation of settingsDialog.getAnimations())animation.cancel();
   settingsButton.setAttribute('aria-expanded',String(value));
   if(!value && !wasOpen)return;
-  if(value && !wasOpen){syncSettingsControls();settingsDialog.show();}
+  if(value && !wasOpen){syncSettingsControls();positionSettingsPanel();settingsDialog.show();}
   settingsDialog.inert = !value;
   const hidden = {opacity:0,transform:'translateY(-8px) scale(.96)'};
   const visible = {opacity:1,transform:'translateY(0) scale(1)'};

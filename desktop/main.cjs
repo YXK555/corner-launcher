@@ -1,4 +1,4 @@
-const {app,BrowserWindow,ipcMain,protocol,net,screen,globalShortcut,Tray,Menu,nativeImage,shell,dialog,desktopCapturer,session,nativeTheme}=require('electron');
+const {app,BrowserWindow,BaseWindow,ipcMain,protocol,net,screen,globalShortcut,Tray,Menu,nativeImage,shell,dialog,desktopCapturer,session,nativeTheme}=require('electron');
 const path=require('node:path');
 const fs=require('node:fs/promises');
 const {pathToFileURL}=require('node:url');
@@ -48,7 +48,7 @@ if(!single){app.quit();}else{
   function positionFrostArea(){
     if(!lastFrostArea || backdropStatus.effective!=='native')return false;
     const area=currentDisplay.workArea;
-    return nativeFrost.setArea({x:area.x,y:area.y,width:Math.max(64,Math.min(area.width,Math.ceil(lastFrostArea.width))),height:Math.max(64,Math.min(area.height,Math.ceil(lastFrostArea.height)))});
+    return nativeFrost.setArea({x:area.x,y:area.y,width:Math.max(64,Math.min(area.width,Math.ceil(lastFrostArea.width))),height:Math.max(64,Math.min(area.height,Math.ceil(lastFrostArea.height))),scaleFactor:currentDisplay.scaleFactor});
   }
   function updateFrostArea(value){
     if(!value || !Number.isFinite(value.width) || !Number.isFinite(value.height) || typeof value.visible!=='boolean')throw Error('磨砂区域无效');
@@ -146,7 +146,7 @@ if(!single){app.quit();}else{
       if(!expanded || backdropStatus.effective!=='snapshot' || value.generation!==currentBackdropGeneration)return;
       lastBackdrop=value;emit('backdrop',value);
     });
-    nativeFrost=createNativeFrost({BrowserWindow,owner:win,onFailure:()=>{
+    nativeFrost=createNativeFrost({BaseWindow,owner:win,onFailure:()=>{
       if(backdropStatus.effective!=='native')return;
       backdropStatus={requested:preferences.backdropMode,effective:'snapshot',reason:'原生磨砂暂时无法启用，已使用原有磨砂。'};
       restartBackdrop();emit('backdrop-mode',backgroundStatus());

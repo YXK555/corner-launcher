@@ -14,7 +14,7 @@ body{color:#f6f9f8}
 .group-cover img{width:calc(var(--icon-size) * .45);height:calc(var(--icon-size) * .45);object-fit:contain;filter:drop-shadow(0 2px 2px #15272d33)}
 .group-cover.stack img{position:absolute;left:calc(var(--icon-size) * .14);top:calc(var(--icon-size) * .09);width:calc(var(--icon-size) * .72);height:calc(var(--icon-size) * .72);transform:translate(calc(var(--i) * var(--icon-size) * .074),calc(var(--i) * var(--icon-size) * .074)) rotate(calc(var(--i)*-7deg))}
 dialog{max-height:calc(100vh - 32px);overflow:auto}
-.settings-panel{left:62px;right:auto;max-width:calc(100vw - 76px);max-height:calc(100vh - 70px);transform-origin:top left}
+.settings-panel{left:14px;right:auto;top:48px;max-width:calc(100vw - 28px);max-height:calc(100vh - 70px);transform-origin:top left}
 #backdropMode{max-width:100%;font-size:11px}
 .setting-row input:disabled{opacity:.4;cursor:not-allowed}
 .import-tools{display:flex;gap:8px;margin:18px 0 12px}
@@ -36,5 +36,5 @@ dialog{max-height:calc(100vh - 32px);overflow:auto}
 .shortcut-details dd{overflow-wrap:anywhere;white-space:pre-line}
 .motion-modal .dialog-actions{flex-wrap:wrap}
 @media(max-width:850px){.grid{left:35px}}
-@media(max-width:560px){.grid{left:16px}.toolbar{left:49px;gap:2px}.group-heading{left:46px}.toolbar .search{width:90px}.import-list{grid-template-columns:1fr}.settings-panel{left:49px;max-width:calc(100vw - 63px)}}
+@media(max-width:560px){.grid{left:16px}.toolbar{left:49px;gap:2px}.group-heading{left:46px}.toolbar .search{width:90px}.import-list{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-delay:0ms!important;transition-duration:.01ms!important}}

@@ -82,9 +82,9 @@ test('switching to native cancels stale captures and clamps only the requested f
   h.finishCapture(0,'stale');await h.requests[0].done;
   assert.equal(h.messages.filter(event=>event.channel==='corner:backdrop').length,0);assert.equal(h.requests.length,1);
   await h.invoke('frost-area',{width:700.2,height:350.1,visible:true,duration:140});
-  assert.deepEqual(h.frost.area,{x:-1600,y:24,width:701,height:351});assert.equal(h.frost.shown,true);
+  assert.deepEqual(h.frost.area,{x:-1600,y:24,width:701,height:351,scaleFactor:1});assert.equal(h.frost.shown,true);
   await h.invoke('frost-area',{width:99999,height:99999,visible:true,duration:9999});
-  assert.deepEqual(h.frost.area,h.display.workArea);
+  assert.deepEqual(h.frost.area,{...h.display.workArea,scaleFactor:1});
   await assert.rejects(h.invoke('frost-area',{width:NaN,height:100,visible:true}),/磨砂区域无效/);
   await h.invoke('expanded',false);assert.equal(h.frost.shown,false);assert.deepEqual(h.frostCalls.at(-1),['hide',{duration:0}]);
   await h.invoke('frost-area',{width:500,height:300,visible:true});assert.equal(h.frost.shown,false);
@@ -144,7 +144,8 @@ test('display origin changes reposition native glass even when its requested siz
   await h.invoke('expanded',true);await h.invoke('frost-area',{width:640,height:420,visible:true});
   const updates=h.frostCalls.filter(([name])=>name==='area').length;
   h.display.bounds={...h.display.bounds,x:100,y:-900};h.display.workArea={...h.display.workArea,x:100,y:-876};
+  h.display.scaleFactor=2;
   h.screen.emit('display-metrics-changed');
-  assert.deepEqual(h.frost.area,{x:100,y:-876,width:640,height:420});assert.equal(h.frost.shown,true);
+  assert.deepEqual(h.frost.area,{x:100,y:-876,width:640,height:420,scaleFactor:2});assert.equal(h.frost.shown,true);
   assert.equal(h.frostCalls.filter(([name])=>name==='area').length,updates+1);assert.deepEqual(h.win.bounds,h.display.workArea);
 });
