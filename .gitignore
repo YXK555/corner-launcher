@@ -1,0 +1,14 @@
+node_modules/
+release/
+.superpowers/
+.codex/
+.agents/
+*.log
+.env*
+*.pfx
+*.pem
+*.key
+test-results/
+scratch/
+Thumbs.db
+desktop.ini

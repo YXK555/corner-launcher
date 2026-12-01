@@ -1,0 +1,43 @@
+{
+  "name": "corner-launcher",
+  "version": "0.1.0",
+  "description": "A little corner for your Windows apps. 角落启动器：轻盈、有温度的 Windows 快捷方式管理工具。",
+  "main": "desktop/main.cjs",
+  "author": "YXK555",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "postinstall": "node node_modules/electron/install.js",
+    "start": "electron .",
+    "test": "node --test tests/*.test.cjs",
+    "dist": "electron-builder --win nsis zip --x64 --publish never",
+    "pack": "electron-builder --win --dir --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "io.github.yxk555.cornerlauncher",
+    "productName": "Corner Launcher",
+    "copyright": "Copyright © 2026 YXK555",
+    "asar": true,
+    "directories": {"output": "release", "buildResources": "build"},
+    "files": ["desktop/**/*", "package.json", "LICENSE", "THIRD_PARTY_NOTICES.md"],
+    "asarUnpack": ["desktop/services/*.ps1"],
+    "win": {
+      "target": ["nsis", "zip"],
+      "icon": "build/icon.png",
+      "artifactName": "Corner-Launcher-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "角落启动器",
+      "deleteAppDataOnUninstall": false,
+      "installerLanguages": ["zh_CN", "en_US"]
+    }
+  }
+}
