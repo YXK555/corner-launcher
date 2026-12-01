@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('corner',{
   setExpanded:value=>invoke('expanded',value),getBackdrop:()=>invoke('backdrop'),
   setPreferences:settings=>invoke('preferences',settings),
   onToggle:callback=>subscribe('toggle',callback),onDismiss:callback=>subscribe('dismiss',callback),
+  onBackdrop:callback=>subscribe('backdrop',callback),
   onBeforeQuit:callback=>subscribe('before-quit',callback),readyToQuit:()=>invoke('ready-to-quit'),
   getFilePath:file=>webUtils.getPathForFile(file)
 });

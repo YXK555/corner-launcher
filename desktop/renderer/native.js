@@ -10,6 +10,9 @@ let scanSelection=new Set();
 let scanPending=false;
 let scanVersion=0;
 let scanError='';
+let backdropGeneration=null;
+const earlyBackdropFrames=new Map();
+let backdropMotion=null;
 
 function queueNativeSave(preferences=false) {
   if(!nativeReady)return;
@@ -30,12 +33,46 @@ function flushNativeSave() {
   return saveQueue;
 }
 function applyBackdrop(value) {
+  if(!openRequested || value?.generation!==backdropGeneration)return;
   const img=document.getElementById('backdropImage');
   const image=value?.image;
-  if(typeof image==='string' && /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(image))img.src=image;
-  else img.removeAttribute('src');
+  if(typeof image!=='string' || !/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(image) || img.getAttribute('src')===image)return;
+  const generation=value.generation;
+  backdropMotion?.cancel();backdropMotion=null;
+  img.style.opacity='0';
+  img.onload=()=>{
+    if(!openRequested || backdropGeneration!==generation || img.getAttribute('src')!==image)return;
+    img.onload=null;img.style.opacity='1';
+    const motion=img.animate([{opacity:0},{opacity:1}],{duration:reduceMotion.matches?1:140,easing:'ease-out'});
+    backdropMotion=motion;
+    motion.finished.catch(()=>{}).then(()=>{if(backdropMotion===motion)backdropMotion=null;});
+  };
+  img.src=image;
+  if(img.complete && img.naturalWidth)img.onload();
 }
-function clearBackdrop(){document.getElementById('backdropImage').removeAttribute('src');}
+function clearBackdrop(){
+  const img=document.getElementById('backdropImage');
+  img.onload=null;backdropMotion?.cancel();backdropMotion=null;
+  img.removeAttribute('src');img.style.opacity='0';
+}
+function beginBackdropOpening(){backdropGeneration=null;earlyBackdropFrames.clear();clearBackdrop();}
+function stopBackdropUpdates(){backdropGeneration=null;earlyBackdropFrames.clear();document.getElementById('backdropImage').onload=null;}
+function acceptBackdropGeneration(value) {
+  if(!openRequested || !Number.isSafeInteger(value?.generation))return;
+  backdropGeneration=value.generation;
+  const early=earlyBackdropFrames.get(backdropGeneration);
+  earlyBackdropFrames.clear();
+  applyBackdrop(early || value);
+}
+function receiveBackdrop(value) {
+  if(!openRequested || !Number.isSafeInteger(value?.generation))return;
+  if(backdropGeneration===null) {
+    earlyBackdropFrames.set(value.generation,value);
+    if(earlyBackdropFrames.size>4)earlyBackdropFrames.delete(Math.min(...earlyBackdropFrames.keys()));
+    return;
+  }
+  if(value.generation===backdropGeneration)applyBackdrop(value);
+}
 function nativeIconKey(entry){return [entry.kind,entry.target,entry.resolvedTarget || '',entry.iconLocation || ''].join('\u0000');}
 async function refreshNativeIcons() {
   if(!window.corner.icons)return;
@@ -175,8 +212,9 @@ async function initializeNative() {
     nativeReady=true;
     render();
     document.getElementById('versionInfo').textContent='角落启动器 '+(initial.version || '');
+    window.corner.onBackdrop(receiveBackdrop);
     window.corner.onToggle(()=>setOpen(!openRequested));
-    // Hiding the small window for a backdrop capture can deliver a late blur.
+    // Window resize and focus transitions can deliver a late blur.
     // There is no visible expanded surface to dismiss until expansion completes.
     window.corner.onDismiss(()=>{if(opened && openRequested)setOpen(false);});
     window.corner.onBeforeQuit(async()=>{

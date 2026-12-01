@@ -197,3 +197,39 @@ test('concurrent inspection enrichment does not discard the refreshed native ico
   assert.equal(current.aliases[app.id],'尚未提交的简称');
   await api.refreshNativeIcons();assert.equal(requests,1,'enriched metadata and completed refresh use the same signature');
 });
+
+function backdropHarness(expand) {
+  const native=read('native.js'),interactions=read('interactions.js');
+  const helper=native.slice(native.indexOf('function applyBackdrop('),native.indexOf('function nativeIconKey('));
+  const opening=interactions.slice(interactions.indexOf('async function setOpen('),interactions.indexOf('function updateGuide('));
+  const events=[],image={src:'',style:{},onload:null,complete:false,naturalWidth:0,getAttribute(){return this.src || null;},removeAttribute(){this.src='';},animate(_frames,options){events.push(['image-fade',options.duration]);return {finished:Promise.resolve(),cancel(){}};}};
+  const context={nativeReady:true,openRequested:false,opened:false,motionVersion:0,drag:null,currentGroup:null,backdropGeneration:null,earlyBackdropFrames:new Map(),backdropMotion:null,reduceMotion:{matches:false},hideContextMenu(){},resetSearch(){},setSettingsOpen(){},cancelSearch(){},notify(){},clearBackdrop(){image.src='';},applySettings(){},render(){},playEntrance(){events.push(['icons']);},updateGuide(){},animate(){return {finished:Promise.resolve(),cancel(){}};},animateFrost(){return {finished:Promise.resolve(),cancel(){}};},trigger:{setAttribute(){}},launcher:{classList:{remove(){},add(){}},getAnimations:()=>[]},toolbar:{},grid:{querySelectorAll:()=>[]},search:{focus(){}},settingsDialog:{},document:{getElementById:()=>image,querySelectorAll:()=>[]},window:{corner:{setExpanded:value=>value?expand():Promise.resolve(null)}}};
+  const api=vm.runInNewContext(helper+'\n'+opening+'\n({setOpen,receiveBackdrop});',context);
+  return {api,context,image,events};
+}
+
+test('icons enter immediately after resize while a later backdrop fades independently',async()=>{
+  const h=backdropHarness(async()=>({generation:7,image:null}));
+  await h.api.setOpen(true);
+  assert.deepEqual(h.events,[['icons']]);assert.equal(h.image.src,'');
+  h.api.receiveBackdrop({generation:7,image:'data:image/png;base64,bGF0ZXI='});
+  assert.equal(h.image.src,'data:image/png;base64,bGF0ZXI=');assert.equal(h.events.length,1);
+  h.image.onload();assert.deepEqual(h.events,[['icons'],['image-fade',140]]);
+});
+
+test('early backdrop delivery waits for its generation and closed or stale frames are ignored',async()=>{
+  let resolveResize,generation=8;
+  const h=backdropHarness(()=>new Promise(resolve=>{resolveResize=()=>resolve({generation,image:null});}));
+  const opening=h.api.setOpen(true);
+  h.api.receiveBackdrop({generation:8,image:'data:image/png;base64,ZWFybHk='});
+  assert.equal(h.image.src,'');assert.equal(h.events.length,0);
+  resolveResize();await opening;
+  assert.deepEqual(h.events,[['icons']]);assert.equal(h.image.src,'data:image/png;base64,ZWFybHk=');
+  await h.api.setOpen(false);
+  h.api.receiveBackdrop({generation:8,image:'data:image/png;base64,Y2xvc2Vk'});assert.equal(h.image.src,'');
+  generation=9;const reopening=h.api.setOpen(true);
+  h.api.receiveBackdrop({generation:8,image:'data:image/png;base64,b2xk'});
+  resolveResize();await reopening;assert.equal(h.image.src,'');
+  h.api.receiveBackdrop({generation:8,image:'data:image/png;base64,b2xk'});assert.equal(h.image.src,'');
+  h.api.receiveBackdrop({generation:9,image:'data:image/png;base64,Y3VycmVudA=='});assert.equal(h.image.src,'data:image/png;base64,Y3VycmVudA==');
+});

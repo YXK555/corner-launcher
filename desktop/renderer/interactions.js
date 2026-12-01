@@ -345,16 +345,17 @@ async function setOpen(value) {
   if(!nativeReady)return;
   openRequested=value;
   const version=++motionVersion;
+  let backdropReply=null;
   hideContextMenu();
   if(drag)finishDrag(true);
   if(value) {
+    beginBackdropOpening();
     try {
-      const backdrop=await window.corner.setExpanded(true);
+      backdropReply=await window.corner.setExpanded(true);
       if(version!==motionVersion)return;
-      applyBackdrop(backdrop);
     } catch(error) {openRequested=opened;notify('无法展开启动器：'+error.message,5000);return;}
     if(!opened){currentGroup=null;resetSearch();}
-  } else {setSettingsOpen(false);cancelSearch();}
+  } else {stopBackdropUpdates();setSettingsOpen(false);cancelSearch();}
   opened=value;
   trigger.setAttribute('aria-expanded',String(value));
   launcher.inert=!value;
@@ -364,7 +365,8 @@ async function setOpen(value) {
   if(value) {
     applySettings();render();playEntrance();
     animate(toolbar,[{opacity:0,transform:'translateX(-8px)'},{opacity:1,transform:'none'}]);
-    animateFrost(true);search.focus({preventScroll:true});return;
+    animateFrost(true);search.focus({preventScroll:true});
+    acceptBackdropGeneration(backdropReply);return;
   }
   launcher.classList.add('closing');
   const closingDialogs=[...document.querySelectorAll('dialog[open]')].filter(panel=>panel!==settingsDialog).map(panel=>setModalOpen(panel,false));

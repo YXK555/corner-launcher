@@ -4,7 +4,7 @@ const fs=require('node:fs/promises');
 const {pathToFileURL}=require('node:url');
 const {StateStore,validateState,resolveAsset,MAX_BYTES}=require('./state.cjs');
 const {createShortcutService}=require('./services/shortcuts.cjs');
-const {expandWindow}=require('./window-state.cjs');
+const {expandWindow,createBackdropLoader}=require('./window-state.cjs');
 protocol.registerSchemesAsPrivileged([{scheme:'corner',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:false}}]);
 app.setName('Corner Launcher');
 app.setAppUserModelId('io.github.yxk555.cornerlauncher');
@@ -14,16 +14,18 @@ if(!single){app.quit();}else{
   let win,tray,store,shortcuts,expanded=false,transition=false,quitting=false,dialogDepth=0;
   let preferences={alwaysOnTop:true,launchAtLogin:false},currentDisplay,lastBackdrop=null,hotkeyAvailable=false;
   let transitionQueue=Promise.resolve();
+  let backdropLoader,currentBackdropGeneration=0;
   let quitAcknowledged;
   const rendererRoot=path.join(__dirname,'renderer');
   const emit=(event,...args)=>{if(win&&!win.isDestroyed())win.webContents.send('corner:'+event,...args);};
   const smallBounds=()=>({x:currentDisplay.bounds.x,y:currentDisplay.bounds.y,width:64,height:64});
-  async function backdrop(){
+  async function backdrop(display){
     let timeout;
     try{
-      const display=currentDisplay||screen.getPrimaryDisplay();
+      const thumbnailWidth=Math.min(1600,Math.round(display.size.width*display.scaleFactor));
+      const thumbnailHeight=Math.round(thumbnailWidth*display.size.height/display.size.width);
       const sources=await Promise.race([
-        desktopCapturer.getSources({types:['screen'],thumbnailSize:{width:Math.round(display.size.width*display.scaleFactor),height:Math.round(display.size.height*display.scaleFactor)},fetchWindowIcons:false}),
+        desktopCapturer.getSources({types:['screen'],thumbnailSize:{width:thumbnailWidth,height:thumbnailHeight},fetchWindowIcons:false}),
         new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Background capture timed out')),1200);})
       ]);
       const source=sources.find(s=>s.display_id===String(display.id));
@@ -33,21 +35,24 @@ if(!single){app.quit();}else{
       const actual=image.getSize(),area=display.workArea;
       const ratioX=actual.width/display.bounds.width,ratioY=actual.height/display.bounds.height;
       const crop={x:Math.max(0,Math.round((area.x-display.bounds.x)*ratioX)),y:Math.max(0,Math.round((area.y-display.bounds.y)*ratioY)),width:Math.min(actual.width,Math.round(area.width*ratioX)),height:Math.min(actual.height,Math.round(area.height*ratioY))};
-      return {image:image.crop(crop).toDataURL(),width:area.width,height:area.height};
+      return {image:'data:image/jpeg;base64,'+image.crop(crop).toJPEG(78).toString('base64'),width:area.width,height:area.height};
     }catch{return null;}finally{clearTimeout(timeout);}
   }
   function setExpanded(value){
     if(typeof value!=='boolean')return Promise.reject(Error('窗口状态无效'));
-    const operation=transitionQueue.catch(()=>{}).then(async()=>{
+    const operation=transitionQueue.catch(()=>{}).then(()=>{
       if(!win||win.isDestroyed())return null;
       if(value===expanded)return value?lastBackdrop:null;
       transition=true;
       try{
         if(value){
           currentDisplay=screen.getDisplayMatching(win.getBounds());
-          lastBackdrop=await expandWindow(win,currentDisplay.workArea,backdrop);
+          expandWindow(win,currentDisplay.workArea);
           expanded=true;
+          currentBackdropGeneration=backdropLoader.load(currentDisplay).generation;
+          lastBackdrop={generation:currentBackdropGeneration,image:null};
         }else{
+          backdropLoader.cancel();currentBackdropGeneration=0;
           expanded=false;win.setBounds(smallBounds());
           win.setAlwaysOnTop(preferences.alwaysOnTop!==false,'floating');
           if(preferences.alwaysOnTop===false)win.moveBottom();
@@ -92,12 +97,16 @@ if(!single){app.quit();}else{
     session.defaultSession.setPermissionCheckHandler(()=>false);
     session.defaultSession.webRequest.onBeforeRequest((details,callback)=>callback({cancel:!details.url.startsWith('corner://app/')&&!details.url.startsWith('data:')&&!details.url.startsWith('file:')}));
     win=new BrowserWindow({...smallBounds(),title:'角落启动器',frame:false,transparent:true,backgroundColor:'#00000000',show:false,resizable:false,movable:false,skipTaskbar:true,hasShadow:false,alwaysOnTop:preferences.alwaysOnTop!==false,fullscreenable:false,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,spellcheck:false}});
+    backdropLoader=createBackdropLoader(win,backdrop,value=>{
+      if(!expanded || value.generation!==currentBackdropGeneration)return;
+      lastBackdrop=value;emit('backdrop',value);
+    });
     shortcuts=createShortcutService({shell,app,nativeImage});
     win.setMenu(null);
     win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
     win.webContents.on('will-navigate',event=>event.preventDefault());
     win.webContents.on('will-attach-webview',event=>event.preventDefault());
-    win.webContents.on('render-process-gone',()=>{if(!quitting){lastBackdrop=null;expanded=false;win.setBounds(smallBounds());win.reload();}});
+    win.webContents.on('render-process-gone',()=>{if(!quitting){backdropLoader.cancel();currentBackdropGeneration=0;lastBackdrop=null;expanded=false;win.setBounds(smallBounds());win.reload();}});
     win.on('blur',()=>{setTimeout(()=>{if(win&&!win.isDestroyed()&&!win.isFocused()&&expanded&&!transition&&!dialogDepth)emit('dismiss');},150);});
     win.on('close',event=>{if(!quitting){event.preventDefault();emit('dismiss');}});
     handle('bootstrap',async()=>({...await store.load(),version:app.getVersion(),hotkeyAvailable,systemDark:nativeTheme.shouldUseDarkColors}));
@@ -145,6 +154,7 @@ if(!single){app.quit();}else{
   app.on('before-quit',event=>{
     if(quitting)return;
     event.preventDefault();quitting=true;globalShortcut.unregisterAll();
+    backdropLoader?.cancel();
     const flushed=new Promise(resolve=>{const timer=setTimeout(resolve,2000);quitAcknowledged=()=>{clearTimeout(timer);resolve();};emit('before-quit');});
     flushed.then(()=>store?.pending).catch(()=>{}).finally(()=>app.quit());
   });

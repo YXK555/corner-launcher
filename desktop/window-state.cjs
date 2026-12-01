@@ -1,19 +1,32 @@
-async function expandWindow(win,area,capture){
-  let backdrop=null;
-  // Exclude the tiny entry from the capture without removing it from the desktop.
-  // Never hide/show around capture: that makes the mascot visibly blink.
-  try{
-    win.setContentProtection(true);
-    backdrop=await capture();
-  }catch{
-    // Losing a decorative background must never prevent opening the launcher.
-  }finally{
-    win.setContentProtection(false);
-  }
+function expandWindow(win,area){
+  // The interaction path never waits for a decorative screen capture.
   win.setBounds(area);
   win.setAlwaysOnTop(true,'floating');
   win.show();
   win.focus();
-  return backdrop;
 }
-module.exports={expandWindow};
+function createBackdropLoader(win,capture,publish){
+  let generation=0,queue=Promise.resolve();
+  return {
+    load(display){
+      const request=++generation;
+      queue=queue.catch(()=>{}).then(async()=>{
+        if(request!==generation || win.isDestroyed())return;
+        try{
+          // Keep the mascot and overlay visible; only exclude them from capture.
+          win.setContentProtection(true);
+          // Yield a composition frame so the resize IPC and entrance can proceed.
+          await new Promise(resolve=>setTimeout(resolve,16));
+          if(request!==generation || win.isDestroyed())return;
+          const image=await capture(display);
+          if(request===generation && !win.isDestroyed() && image)publish({...image,generation:request});
+        }finally{
+          if(!win.isDestroyed())win.setContentProtection(false);
+        }
+      }).catch(()=>{});
+      return {generation:request,done:queue};
+    },
+    cancel(){generation++;}
+  };
+}
+module.exports={expandWindow,createBackdropLoader};
