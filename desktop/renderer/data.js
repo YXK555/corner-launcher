@@ -25,7 +25,7 @@ const LauncherData = (() => {
   function safeIcon(value) { return typeof value==='string' && value.length<=350000 && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(value) ? value : undefined; }
   function metadata(app) {
     const result={};
-    for(const key of ['source','resolvedTarget','arguments','identity','shortcutName','workingDirectory']) {
+    for(const key of ['source','resolvedTarget','arguments','identity','shortcutName','workingDirectory','iconLocation']) {
       if(typeof app[key]==='string' && app[key].length<=32768 && !/[\x00]/.test(app[key]))result[key]=app[key];
     }
     const icon=safeIcon(app.icon);if(icon)result.icon=icon;

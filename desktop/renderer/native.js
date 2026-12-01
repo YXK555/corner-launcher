@@ -1,5 +1,7 @@
 let nativeReady=false;
 const nativeIconCache=new Map();
+const nativeIconsPending=new Set();
+const nativeIconsRefreshed=new Set();
 let saveTimer;
 let savePreferences=false;
 let saveQueue=Promise.resolve();
@@ -34,18 +36,53 @@ function applyBackdrop(value) {
   else img.removeAttribute('src');
 }
 function clearBackdrop(){document.getElementById('backdropImage').removeAttribute('src');}
+function nativeIconKey(entry){return [entry.kind,entry.target,entry.resolvedTarget || '',entry.iconLocation || ''].join('\u0000');}
 async function refreshNativeIcons() {
   if(!window.corner.icons)return;
-  const entries=customApps.filter(app=>app.kind!=='url' && !app.icon && !nativeIconCache.has(app.target));
+  const entries=[];
+  for(const app of customApps) {
+    const key=nativeIconKey(app);
+    if(app.kind==='url' || nativeIconsPending.has(key) || nativeIconsRefreshed.has(key))continue;
+    nativeIconsPending.add(key);entries.push({...app});
+  }
   if(!entries.length)return;
   try {
     const results=await window.corner.icons(entries);
+    let changed=false,updated=false;
+    const hydrated=[];
     for(const result of results || []) {
+      const original=entries.find(entry=>entry.id===result.id);
       const app=appById.get(result.id),icon=LauncherData.safeIcon(result.icon);
-      if(app && icon)nativeIconCache.set(app.target,icon);
+      if(!original || !app || !icon || app.target!==original.target)continue;
+      const metadata=LauncherData.metadata(result);
+      const location=app.iconLocation || '',originalLocation=original.iconLocation || '';
+      if(location!==originalLocation && location!==(metadata.iconLocation || ''))continue;
+      if(metadata.resolvedTarget!==undefined && (app.resolvedTarget || '')!==(original.resolvedTarget || '') && app.resolvedTarget!==metadata.resolvedTarget)continue;
+      const previous=LauncherData.safeIcon(nativeIconCache.get(app.target)) || LauncherData.safeIcon(app.icon);
+      const patch={icon};
+      for(const key of ['resolvedTarget','iconLocation'])if(metadata[key]!==undefined)patch[key]=metadata[key];
+      for(const [key,value] of Object.entries(patch))if(app[key]!==value){app[key]=value;updated=true;}
+      nativeIconCache.set(app.target,icon);
+      nativeIconsRefreshed.add(nativeIconKey(original));
+      nativeIconsRefreshed.add(nativeIconKey(app));
+      hydrated.push({id:app.id,target:app.target,patch});
+      if(previous!==icon)changed=true;
     }
-    if(opened && !drag)render();
+    if(updated) {
+      // Icon hydration is not a layout edit and should not consume an undo step.
+      if(layoutHistory) {
+        const recorded=JSON.parse(layoutHistory.current);
+        for(const {id,target,patch} of hydrated) {
+          const app=recorded.customApps.find(entry=>entry.id===id && entry.target===target);
+          if(app)Object.assign(app,patch);
+        }
+        layoutHistory.current=JSON.stringify(recorded);
+      }
+      queueNativeSave();
+    }
+    if(changed && opened && !drag)render();
   } catch(error){notify('部分图标暂时无法读取：'+error.message,4500);}
+  finally {for(const entry of entries)nativeIconsPending.delete(nativeIconKey(entry));}
 }
 function pickerSource(entry){return /桌面|desktop/i.test(entry.source || '')?'desktop':'startmenu';}
 function visibleScanEntries() {

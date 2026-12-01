@@ -4,6 +4,7 @@ const fs=require('node:fs/promises');
 const {pathToFileURL}=require('node:url');
 const {StateStore,validateState,resolveAsset,MAX_BYTES}=require('./state.cjs');
 const {createShortcutService}=require('./services/shortcuts.cjs');
+const {expandWindow}=require('./window-state.cjs');
 protocol.registerSchemesAsPrivileged([{scheme:'corner',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:false}}]);
 app.setName('Corner Launcher');
 app.setAppUserModelId('io.github.yxk555.cornerlauncher');
@@ -44,9 +45,8 @@ if(!single){app.quit();}else{
       try{
         if(value){
           currentDisplay=screen.getDisplayMatching(win.getBounds());
-          win.hide();lastBackdrop=await backdrop();
-          win.setBounds(currentDisplay.workArea);win.setAlwaysOnTop(true,'floating');
-          expanded=true;win.show();win.focus();
+          lastBackdrop=await expandWindow(win,currentDisplay.workArea,backdrop);
+          expanded=true;
         }else{
           expanded=false;win.setBounds(smallBounds());
           win.setAlwaysOnTop(preferences.alwaysOnTop!==false,'floating');
@@ -115,10 +115,7 @@ if(!single){app.quit();}else{
     handle('reveal',entry=>shortcuts.reveal(entry));
     handle('inspect',entries=>shortcuts.inspect(entryList(entries)));
     handle('repair',entries=>shortcuts.repair(entryList(entries)));
-    handle('icons',async entries=>Promise.all(entryList(entries).map(async entry=>{
-      if(typeof entry.id!=='string'||typeof entry.target!=='string'||entry.kind==='url')return {id:entry.id};
-      try{return {id:entry.id,icon:(await app.getFileIcon(entry.target,{size:'large'})).toDataURL()};}catch{return {id:entry.id};}
-    })));
+    handle('icons',entries=>shortcuts.icons(entryList(entries)));
     handle('export',value=>withDialog(async()=>{
       const checked=validateState(value?.layout?value:{settings:preferences,layout:value});
       const target=await dialog.showSaveDialog(win,{title:'导出布局',defaultPath:'角落启动器-布局.json',filters:[{name:'JSON 布局',extensions:['json']}]});

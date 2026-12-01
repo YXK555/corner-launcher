@@ -149,3 +149,51 @@ test('quit flushes the most recent pending layout before acknowledging',async()=
   const quit=source.slice(source.indexOf('window.corner.onBeforeQuit('),source.indexOf('refreshNativeIcons();',source.indexOf('window.corner.onBeforeQuit(')));
   assert.ok(quit.indexOf('await flushNativeSave()')<quit.indexOf('await window.corner.readyToQuit()'));
 });
+
+test('startup refresh replaces a persisted generic shortcut icon without changing layout',async()=>{
+  const source=read('native.js');
+  const start=source.includes('function nativeIconKey(')?source.indexOf('function nativeIconKey('):source.indexOf('async function refreshNativeIcons(');
+  const logic=source.slice(start,source.indexOf('function pickerSource('));
+  const iconLogic=read('convenience.js').slice(read('convenience.js').indexOf('function appIcon('),read('convenience.js').indexOf('function addEntries('));
+  const current=state(),white='data:image/png;base64,d2hpdGU=',actual='data:image/png;base64,YWN0dWFs';
+  current.customApps[0].icon=white;current.customApps[0].iconLocation='C:\\Apps\\WeChat.exe,0';
+  const layoutBefore=JSON.stringify({items:current.items,aliases:current.aliases});
+  const history=new data.History(current);
+  let requests=0,renders=0,saves=0,finish;
+  const cache=new Map();
+  const context={LauncherData:data,customApps:current.customApps,appById:new Map(current.customApps.map(app=>[app.id,app])),nativeIconCache:cache,nativeIconsPending:new Set(),nativeIconsRefreshed:new Set(),opened:true,drag:null,layoutHistory:history,layoutState:()=>current,queueNativeSave(){saves++;},render(){renders++;},notify(){},icons:{file:'fallback'},window:{corner:{icons:entries=>{requests++;assert.equal(entries[0].icon,white);return new Promise(resolve=>{finish=resolve;});}}}};
+  const api=vm.runInNewContext(logic+'\n'+iconLogic+'\n({refreshNativeIcons,appIcon});',context);
+  const first=api.refreshNativeIcons();await api.refreshNativeIcons();
+  assert.equal(requests,1,'stored icons must still be refreshed, with no duplicate concurrent request');
+  finish([{id:'custom-one',icon:actual}]);await first;
+  assert.equal(current.customApps[0].icon,actual);assert.equal(cache.get(current.customApps[0].target),actual);
+  assert.ok(api.appIcon({id:'custom-one'}).includes(actual));
+  assert.equal(JSON.stringify({items:current.items,aliases:current.aliases}),layoutBefore);
+  assert.equal(history.past.length,0);assert.equal(saves,1);assert.equal(renders,1);
+  current.customApps[0].icon=white;
+  assert.ok(api.appIcon({id:'custom-one'}).includes(actual),'fresh cache takes precedence after restoring an older history snapshot');
+  await api.refreshNativeIcons();assert.equal(requests,1,'completed icon refresh must not cause a render loop');
+  assert.equal(data.validateLayout(current).customApps[0].iconLocation,'C:\\Apps\\WeChat.exe,0');
+});
+
+test('concurrent inspection enrichment does not discard the refreshed native icon',async()=>{
+  const source=read('native.js'),repair=read('shortcut-repair.js');
+  const logic=source.slice(source.indexOf('function nativeIconKey('),source.indexOf('function pickerSource('));
+  const inspection=repair.slice(repair.indexOf('function rememberResolvedMetadata('),repair.indexOf('function repairDialogOpen('));
+  const current=state(),app=current.customApps[0],actual='data:image/png;base64,YWN0dWFs';
+  app.icon='data:image/png;base64,d2hpdGU=';delete app.resolvedTarget;delete app.iconLocation;
+  const snapshot=structuredClone(app),history=new data.History(current),cache=new Map();
+  let finish,requests=0,saves=0;
+  const context={LauncherData:data,customApps:current.customApps,appById:new Map([[app.id,app]]),nativeIconCache:cache,nativeIconsPending:new Set(),nativeIconsRefreshed:new Set(),opened:true,drag:null,layoutHistory:history,layoutState:()=>current,persistLayout(){history.commit(current);},queueNativeSave(){saves++;},render(){},notify(){},window:{corner:{icons:()=>{requests++;return new Promise(resolve=>{finish=resolve;});}}}};
+  const api=vm.runInNewContext(logic+'\n'+inspection+'\n({refreshNativeIcons,rememberResolvedMetadata});',context);
+  const pending=api.refreshNativeIcons();
+  api.rememberResolvedMetadata([snapshot],[{id:app.id,status:'ok',resolvedTarget:'C:\\Apps\\WeChat.exe',iconLocation:''}]);
+  const past=history.past.slice(),recordedAlias=JSON.parse(history.current).aliases[app.id];
+  current.aliases[app.id]='尚未提交的简称';
+  finish([{id:app.id,icon:actual,resolvedTarget:'C:\\Apps\\WeChat.exe',iconLocation:''}]);await pending;
+  assert.equal(app.icon,actual);assert.equal(cache.get(app.target),actual);assert.equal(saves,1);
+  assert.equal(app.resolvedTarget,'C:\\Apps\\WeChat.exe');assert.equal(app.iconLocation,'');
+  assert.deepEqual(history.past,past);assert.equal(JSON.parse(history.current).aliases[app.id],recordedAlias,'icon hydration must not consume unrelated pending edits');
+  assert.equal(current.aliases[app.id],'尚未提交的简称');
+  await api.refreshNativeIcons();assert.equal(requests,1,'enriched metadata and completed refresh use the same signature');
+});

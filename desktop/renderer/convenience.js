@@ -21,7 +21,7 @@ function resetSearch() { clearTimeout(searchTimer);search.value=''; }
 function cancelSearch() { clearTimeout(searchTimer); }
 function appIcon(item) {
   const app=appById.get(item.id);
-  const icon=LauncherData.safeIcon(app?.icon) || LauncherData.safeIcon(nativeIconCache.get(app?.target));
+  const icon=LauncherData.safeIcon(nativeIconCache.get(app?.target)) || LauncherData.safeIcon(app?.icon);
   return icon ? `<img class="app-icon" src="${icon}" alt="" draggable="false">` : icons[app?.kind] || icons.file;
 }
 function addEntries(entries) {

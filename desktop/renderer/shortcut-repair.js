@@ -81,7 +81,7 @@ async function applyAutomaticRepairs(entries) {
     const original=entries.find(entry=>entry.id===repair.id);
     if(!app || app.target!==original?.target || !LauncherData.localPath(repair.target))continue;
     app.target=repair.target;app.needsRelink=false;
-    for(const key of ['icon','resolvedTarget','arguments','identity','shortcutName','workingDirectory'])delete app[key];
+    for(const key of ['icon','resolvedTarget','arguments','identity','shortcutName','workingDirectory','iconLocation'])delete app[key];
     Object.assign(app,LauncherData.metadata(repair));count++;
     repairResults.set(app.id,{id:app.id,target:app.target,status:'unverified',reason:'已匹配新目标，正在重新检查。'});
   }
@@ -128,7 +128,7 @@ function setupShortcutRepair() {
       const target=kind==='url'?LauncherData.webURL(input):LauncherData.localPath(input);
       if(!target)throw new Error('请填写完整文件路径，或使用选择新目标');
       app.name=document.getElementById('repairName').value.trim();app.kind=kind;app.target=target;app.needsRelink=false;
-      for(const key of ['icon','resolvedTarget','arguments','identity','shortcutName','workingDirectory'])delete app[key];
+      for(const key of ['icon','resolvedTarget','arguments','identity','shortcutName','workingDirectory','iconLocation'])delete app[key];
       if(repairPickedEntry?.target===target && repairPickedEntry.kind===kind)Object.assign(app,LauncherData.metadata(repairPickedEntry));
       const verification=await window.corner.inspect([app]);
       const result=verification.results?.find(row=>row.id===app.id);

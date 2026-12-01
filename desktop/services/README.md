@@ -12,14 +12,23 @@ behavior are also testable with Node. Every method is asynchronous.
 | `reveal(entry)` | `{ revealed: true }`; selects the resolved local target when possible |
 | `inspect(entries)` | `{ results: [{ id, status, reason, ...metadata }], checkedAt }` |
 | `repair(entries)` | `{ repairs: [{ id, target, ...metadata }], unresolved }` |
+| `icons(entries)` | `[{ id, icon?, resolvedTarget?, iconLocation? }]`; refreshes native icons and ignores supplied cached images |
 
 Entries contain `id`, `name`, `kind`, `target`, `needsRelink`, and optional `icon`
 (native image data URL). Preserve `resolvedTarget`, `arguments`, `shortcutName`,
-`identity`, and `workingDirectory` when saving entries. These let repair compare
+`identity`, `workingDirectory`, and `iconLocation` when saving entries. These let repair compare
 the former application identity after the original shortcut disappears. Repairs
 never include `name`, so applying them preserves user-defined names and IDs.
 Scanned entries also include `source: 'desktop' | 'startmenu'`, based on Windows
 known-folder locations rather than directory names (including redirected folders).
+
+Icon extraction first respects an explicit `.lnk` icon resource and its signed
+resource index, using Windows `ExtractIconEx` in the JSON-only PowerShell bridge.
+It then tries the resolved executable through Electron, and uses the `.lnk` file
+itself only as a last fallback. Both imported entries and later `icons()` calls use
+the same resolution order; a nonempty generic shortcut icon cannot mask the real
+program icon. Resource PNGs remain in memory and no icon files are written by the
+production service.
 
 The original `.lnk` remains the launch target. Windows therefore applies its
 stored arguments and working directory. HTTP(S) `.url` files are parsed into web

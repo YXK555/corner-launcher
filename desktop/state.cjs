@@ -21,7 +21,7 @@ function validateState(input){
       if(!['http:','https:'].includes(url.protocol)||url.username||url.password)throw Error('仅支持 HTTP/HTTPS 网址');
     }else if(!target||!/^(?:[a-z]:[\\/]|\\\\)/i.test(target))throw Error('请选择完整的本地路径');
     const result={id:a.id,name,kind:a.kind,target,needsRelink:a.needsRelink===true};
-    for(const key of ['resolvedTarget','arguments','workingDirectory','identity','shortcutName','source'])if(typeof a[key]==='string')result[key]=text(a[key],32768);
+    for(const key of ['resolvedTarget','arguments','workingDirectory','identity','shortcutName','source','iconLocation'])if(typeof a[key]==='string')result[key]=text(a[key],32768);
     if(typeof a.icon==='string'&&/^data:image\/png;base64,[a-z0-9+/=]+$/i.test(a.icon)&&a.icon.length<200000)result.icon=a.icon;
     return result;
   });

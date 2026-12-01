@@ -33,6 +33,45 @@ $response = switch ($request.operation) {
     [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($wsh)
     @{ items = $items }
   }
+  'icons' {
+    Add-Type -AssemblyName System.Drawing
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class ShortcutIconResource {
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "ExtractIconExW")]
+    public static extern uint ExtractIconEx(string file, int index, [Out] IntPtr[] large, [Out] IntPtr[] small, uint count);
+    [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr handle);
+}
+'@
+    $items = @()
+    foreach ($resource in @($request.items)) {
+      $item = @{ path = [string]$resource.path; index = [int]$resource.index }
+      $large = [IntPtr[]]::new(1); $small = [IntPtr[]]::new(1)
+      $icon = $null; $bitmap = $null; $stream = $null
+      try {
+        if (Test-Path -LiteralPath $resource.path -PathType Leaf) {
+          $count = [ShortcutIconResource]::ExtractIconEx([string]$resource.path, [int]$resource.index, $large, $small, 1)
+          if ($count -gt 0 -and $large[0] -ne [IntPtr]::Zero) {
+            $icon = [Drawing.Icon]::FromHandle($large[0])
+            $bitmap = $icon.ToBitmap()
+            $stream = [IO.MemoryStream]::new()
+            $bitmap.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+            $item.icon = 'data:image/png;base64,' + [Convert]::ToBase64String($stream.ToArray())
+          }
+        }
+      } catch { }
+      finally {
+        if ($stream) { $stream.Dispose() }
+        if ($bitmap) { $bitmap.Dispose() }
+        if ($icon) { $icon.Dispose() }
+        if ($large[0] -ne [IntPtr]::Zero) { [void][ShortcutIconResource]::DestroyIcon($large[0]) }
+        if ($small[0] -ne [IntPtr]::Zero) { [void][ShortcutIconResource]::DestroyIcon($small[0]) }
+      }
+      $items += $item
+    }
+    @{ items = $items }
+  }
   'installed' {
     $items = @()
     $registryRoots = @('HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\App Paths', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths')

@@ -86,10 +86,10 @@ test('PowerShell JSON stdin transports metacharacters without evaluating them', 
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
 
-function writeShortcut(link, target, argumentsValue = '') {
-  const source = `[Console]::InputEncoding=[Text.UTF8Encoding]::new($false); $v=[Console]::In.ReadToEnd()|ConvertFrom-Json; $w=New-Object -ComObject WScript.Shell; $l=$w.CreateShortcut($v.link); $l.TargetPath=$v.target; $l.Arguments=$v.arguments; $l.WorkingDirectory=[IO.Path]::GetDirectoryName($v.target); $l.Save()`;
+function writeShortcut(link, target, argumentsValue = '', iconLocation = '') {
+  const source = `[Console]::InputEncoding=[Text.UTF8Encoding]::new($false); $v=[Console]::In.ReadToEnd()|ConvertFrom-Json; $w=New-Object -ComObject WScript.Shell; $l=$w.CreateShortcut($v.link); $l.TargetPath=$v.target; $l.Arguments=$v.arguments; $l.WorkingDirectory=[IO.Path]::GetDirectoryName($v.target); if($v.iconLocation){$l.IconLocation=$v.iconLocation}; $l.Save()`;
   const executable = path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
-  const result = spawnSync(executable, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(source, 'utf16le').toString('base64')], { windowsHide: true, encoding: 'utf8', input: JSON.stringify({ link, target, arguments: argumentsValue }) });
+  const result = spawnSync(executable, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(source, 'utf16le').toString('base64')], { windowsHide: true, encoding: 'utf8', input: JSON.stringify({ link, target, arguments: argumentsValue, iconLocation }) });
   assert.equal(result.status, 0, 'temporary shortcut fixture is created');
 }
 
@@ -111,6 +111,57 @@ test('real .lnk import retains launch arguments and detects a deleted target', {
     assert.equal((await service.inspect([entry])).results[0].status, 'missing');
     const [broken] = await service.pickEntries([link]);
     assert.equal(broken.needsRelink, true);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('shortcut icons prefer the resolved program instead of a nonempty generic .lnk icon', { skip: process.platform !== 'win32' }, async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'launcher-native-'));
+  try {
+    const target = path.join(dir, 'Sample.exe'), link = path.join(dir, 'Sample.lnk');
+    await fs.writeFile(target, 'fixture never launched');writeShortcut(link, target);
+    const calls = [];
+    const service = api.createShortcutService({ app: { async getFileIcon(value) {
+      calls.push(value);return { isEmpty: () => false, toDataURL: () => value === target ? 'data:image/png;base64,ZXhl' : 'data:image/png;base64,bG5r' };
+    } } });
+    const [entry] = await service.pickEntries([link]);
+    assert.equal(entry.icon, 'data:image/png;base64,ZXhl');
+    assert.equal(calls[0], target);
+    const [refreshed] = await service.icons([{ ...entry, icon: 'data:image/png;base64,bG5r' }]);
+    assert.equal(refreshed.id, entry.id);
+    assert.equal(refreshed.icon, 'data:image/png;base64,ZXhl');
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('icon locations preserve literal commas, signed resource indexes and environment paths', () => {
+  assert.deepEqual(api.parseIconLocation('"C:\\Icons\\App, custom.dll", -12'), { path: 'C:\\Icons\\App, custom.dll', index: -12 });
+  assert.deepEqual(api.parseIconLocation('%SystemRoot%\\System32\\shell32.dll,3', { SystemRoot: 'C:\\Windows' }), { path: 'C:\\Windows\\System32\\shell32.dll', index: 3 });
+  assert.equal(api.parseIconLocation(',0'), null);
+  assert.equal(api.parseIconLocation('https://example.com/icon.ico,0'), null);
+});
+
+test('indexed icon resources are extracted independently and survive shortcut metadata validation', { skip: process.platform !== 'win32' }, async () => {
+  const library = path.join(process.env.SystemRoot, 'System32', 'shell32.dll');
+  const result = await api.runPowerShell('icons', { items: [{ path: library, index: 0 }, { path: library, index: 1 }] });
+  assert.equal(result.items.length, 2);
+  for (const item of result.items) assert.match(item.icon, /^data:image\/png;base64,iVBOR/);
+  assert.notEqual(result.items[0].icon, result.items[1].icon);
+  const value = { id: 'custom-test', name: 'Sample', target: 'C:\\Menu\\Sample.lnk', kind: 'file', iconLocation: library + ',1' };
+  assert.equal(api.validateEntry(value).iconLocation, value.iconLocation);
+});
+
+test('a shortcut explicit indexed resource takes precedence over its executable icon', { skip: process.platform !== 'win32' }, async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'launcher-native-'));
+  try {
+    const target = path.join(dir, 'Sample.exe'), link = path.join(dir, 'Sample.lnk');
+    const iconLocation = path.join(process.env.SystemRoot, 'System32', 'shell32.dll') + ',1';
+    await fs.writeFile(target, 'fixture never launched');writeShortcut(link, target, '', iconLocation);
+    let calls = 0;
+    const service = api.createShortcutService({ app: { async getFileIcon() { calls++;return { isEmpty: () => false, toDataURL: () => 'data:image/png;base64,ZXhl' }; } } });
+    const [entry] = await service.pickEntries([link]);
+    assert.match(entry.icon, /^data:image\/png;base64,iVBOR/);
+    assert.equal(calls, 0, 'explicit indexed resource must be selected before fallback executable');
+    assert.equal(entry.iconLocation, iconLocation);
+    assert.equal((await service.inspect([entry])).results[0].iconLocation, iconLocation);
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
 

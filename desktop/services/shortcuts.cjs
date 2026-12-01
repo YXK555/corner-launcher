@@ -42,7 +42,7 @@ function validateEntry(value) {
   const target = validateTarget(value.target);
   if ((target.kind === 'url') !== (value.kind === 'url')) throw new TypeError('快捷方式类型与目标不匹配。');
   const result = { id: value.id, name: value.name, kind: value.kind, target: target.target, needsRelink: value.needsRelink === true };
-  for (const field of ['resolvedTarget', 'arguments', 'workingDirectory', 'shortcutName', 'identity', 'source']) {
+  for (const field of ['resolvedTarget', 'arguments', 'workingDirectory', 'shortcutName', 'identity', 'source', 'iconLocation']) {
     if (typeof value[field] === 'string' && value[field].length <= MAX_TARGET_LENGTH && !CONTROL.test(value[field])) result[field] = value[field];
   }
   if (typeof value.icon === 'string' && /^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(value.icon) && value.icon.length <= 1024 * 1024) result.icon = value.icon;
@@ -64,6 +64,16 @@ function shortcutSource(target, roots) {
   return roots.find(root => normalized.startsWith(canonical(root.path) + '\\'))?.source;
 }
 
+function parseIconLocation(value, environment = process.env) {
+  if (typeof value !== 'string' || value.length > MAX_TARGET_LENGTH || CONTROL.test(value)) return null;
+  const indexed = value.trim().match(/^(.*),\s*(-?\d+)\s*$/);
+  const index = indexed ? Number(indexed[2]) : 0;
+  if (!Number.isInteger(index) || Math.abs(index) > 65535) return null;
+  const variables = new Map(Object.entries(environment).map(([key, entry]) => [key.toLowerCase(), entry]));
+  const target = (indexed ? indexed[1] : value).trim().replace(/^"(.*)"$/, '$1').replace(/%([^%]+)%/g, (match, key) => variables.get(key.toLowerCase()) || match);
+  try { return validateTarget(target).kind === 'local' ? { path: target, index } : null; } catch { return null; }
+}
+
 function chooseRepairCandidate(original, candidates) {
   const originalName = cleanName(original.shortcutName || path.win32.basename(original.target || '') || original.name);
   const originalExe = original.resolvedTarget || (/\.exe$/i.test(original.target || '') ? original.target : '');
@@ -83,13 +93,17 @@ function chooseRepairCandidate(original, candidates) {
 
 let encodedScript;
 function runPowerShell(operation, payload = {}) {
-  if (!['roots', 'resolve', 'installed', 'elevate'].includes(operation)) return Promise.reject(new TypeError('不支持的系统操作。'));
+  if (!['roots', 'resolve', 'installed', 'elevate', 'icons'].includes(operation)) return Promise.reject(new TypeError('不支持的系统操作。'));
   if (process.platform !== 'win32') return Promise.reject(new Error('原生快捷方式服务仅支持 Windows。'));
   if (operation === 'resolve') {
     if (!Array.isArray(payload.paths) || payload.paths.length > MAX_ENTRIES) return Promise.reject(new TypeError('路径列表无效。'));
     for (const target of payload.paths) if (validateTarget(target).kind !== 'local' || !isShortcut(target)) return Promise.reject(new TypeError('只能解析本地快捷方式。'));
   }
   if (operation === 'elevate' && validateTarget(payload.path).kind !== 'local') return Promise.reject(new TypeError('只能提升本地程序。'));
+  if (operation === 'icons') {
+    if (!Array.isArray(payload.items) || payload.items.length > 500) return Promise.reject(new TypeError('图标资源列表无效。'));
+    for (const item of payload.items) if (!item || validateTarget(item.path).kind !== 'local' || !Number.isInteger(item.index) || Math.abs(item.index) > 65535) return Promise.reject(new TypeError('图标资源地址无效。'));
+  }
   if (!encodedScript) encodedScript = Buffer.from(readFileSync(path.join(__dirname, 'windows-shortcuts.ps1'), 'utf8'), 'utf16le').toString('base64');
   const executable = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   return new Promise((resolve, reject) => {
@@ -150,15 +164,43 @@ async function mapLimit(items, limit, fn) {
 function createShortcutService({ shell, app, nativeImage } = {}) {
   const knownEntries = new Map();
   const iconCache = new Map();
+  const resourceIconCache = new Map();
   const remember = entry => { knownEntries.set(canonical(entry.target), entry); return entry; };
   const entryId = target => `custom-${crypto.createHash('sha256').update(target).digest('hex').slice(0, 24)}`;
 
-  async function addIcon(entry) {
-    if (!app?.getFileIcon || entry.kind === 'url') return entry;
-    const key = canonical(entry.target);
-    if (iconCache.has(key)) return { ...entry, icon: iconCache.get(key) };
-    for (const target of [entry.target, entry.resolvedTarget].filter(Boolean)) {
+  const resourceKey = resource => canonical(resource.path) + ',' + resource.index;
+  async function primeResourceIcons(entries) {
+    const pending = new Map();
+    for (const entry of entries) {
+      const resource = parseIconLocation(entry.iconLocation);
+      if (resource && !resourceIconCache.has(resourceKey(resource))) pending.set(resourceKey(resource), resource);
+    }
+    const resources = [...pending.values()];
+    for (let index = 0; index < resources.length; index += 500) {
+      const batch = resources.slice(index, index + 500);
+      for (const resource of batch) resourceIconCache.set(resourceKey(resource), null);
       try {
+        const response = await runPowerShell('icons', { items: batch });
+        for (const item of response.items || []) if (typeof item.icon === 'string' && /^data:image\/png;base64,[a-z0-9+/=]+$/i.test(item.icon)) resourceIconCache.set(resourceKey(item), item.icon);
+      } catch { /* Fall through to Electron's file icon extraction. */ }
+    }
+  }
+
+  async function addIcon(entry) {
+    if (entry.kind === 'url') return entry;
+    const key = [entry.target, entry.resolvedTarget || '', entry.iconLocation || ''].map(canonical).join('\u0000');
+    if (iconCache.has(key)) return { ...entry, icon: iconCache.get(key) };
+    const resource = parseIconLocation(entry.iconLocation);
+    const extracted = resource && resourceIconCache.get(resourceKey(resource));
+    if (extracted) {
+      if (iconCache.size >= 1000) iconCache.delete(iconCache.keys().next().value);
+      iconCache.set(key, extracted); return { ...entry, icon: extracted };
+    }
+    const fresh = { ...entry };delete fresh.icon;
+    if (!app?.getFileIcon) return fresh;
+    for (const target of [...new Set([resource?.path, entry.resolvedTarget, entry.target].filter(Boolean))]) {
+      try {
+        if (validateTarget(target).kind !== 'local') continue;
         const icon = await app.getFileIcon(target, { size: 'large' });
         if (icon && !icon.isEmpty()) {
           const data = icon.toDataURL();
@@ -168,7 +210,7 @@ function createShortcutService({ shell, app, nativeImage } = {}) {
         }
       } catch { /* A failed icon never prevents using a shortcut. */ }
     }
-    return entry;
+    return fresh;
   }
 
   async function makeEntries(targets, warnings = new Set(), roots = []) {
@@ -180,7 +222,7 @@ function createShortcutService({ shell, app, nativeImage } = {}) {
         for (const item of response.items || []) resolved.set(canonical(item.path), item);
       } catch { warnings.add('部分快捷方式无法解析；仍可尝试打开。'); }
     }
-    return (await mapLimit(targets, 8, async target => {
+    const entries = (await mapLimit(targets, 8, async target => {
       const checked = validateTarget(target);
       let name = checked.kind === 'url' ? new URL(checked.target).hostname : path.win32.basename(target).replace(/\.(?:lnk|url)$/i, '');
       let entry = { id: entryId(checked.kind === 'url' ? checked.target : canonical(target)), name: name || target, kind: checked.kind === 'url' ? 'url' : 'file', target: checked.target, needsRelink: false };
@@ -204,7 +246,7 @@ function createShortcutService({ shell, app, nativeImage } = {}) {
         } else if (isShortcut(target)) {
           const metadata = resolved.get(canonical(target));
           if (metadata) {
-            entry = { ...entry, resolvedTarget: metadata.resolvedTarget || '', arguments: metadata.arguments || '', workingDirectory: metadata.workingDirectory || '', shortcutName: name };
+            entry = { ...entry, resolvedTarget: metadata.resolvedTarget || '', arguments: metadata.arguments || '', workingDirectory: metadata.workingDirectory || '', iconLocation: metadata.iconLocation || '', shortcutName: name };
             if (metadata.resolvedTarget) {
               try {
                 if (validateTarget(metadata.resolvedTarget).kind === 'local') entry.needsRelink = (await statResult(metadata.resolvedTarget)).status === 'missing';
@@ -214,8 +256,29 @@ function createShortcutService({ shell, app, nativeImage } = {}) {
         }
       }
       entry.identity = crypto.createHash('sha256').update(identityKey(entry)).digest('hex');
-      return remember(await addIcon(entry));
+      return entry;
     })).filter(Boolean);
+    if (app?.getFileIcon) await primeResourceIcons(entries);
+    return mapLimit(entries, 8, async entry => remember(await addIcon(entry)));
+  }
+
+  async function icons(values) {
+    const entries = validateEntries(values);
+    const links = entries.filter(entry => entry.kind !== 'url' && isShortcut(entry.target));
+    const resolved = new Map();
+    if (links.length) {
+      try { for (const item of (await runPowerShell('resolve', { paths: links.map(entry => entry.target) })).items || []) if (item.exists && !item.error) resolved.set(canonical(item.path), item); }
+      catch { /* Persisted resolved metadata is still useful when WScript is unavailable. */ }
+    }
+    const fresh = entries.map(entry => {
+      const metadata = resolved.get(canonical(entry.target));
+      return metadata ? { ...entry, resolvedTarget: metadata.resolvedTarget || '', iconLocation: metadata.iconLocation || '' } : entry;
+    });
+    await primeResourceIcons(fresh);
+    return mapLimit(fresh, 8, async entry => {
+      const result = await addIcon(entry);
+      return { id: entry.id, ...(result.icon ? { icon: result.icon } : {}), ...(entry.resolvedTarget !== undefined ? { resolvedTarget: entry.resolvedTarget } : {}), ...(entry.iconLocation !== undefined ? { iconLocation: entry.iconLocation } : {}) };
+    });
   }
 
   async function scan() {
@@ -292,14 +355,16 @@ function createShortcutService({ shell, app, nativeImage } = {}) {
       if (/\.url$/i.test(entry.target)) return { id: entry.id, status: 'unverified', reason: '系统网络快捷方式存在；目标由 Windows 处理，未验证协议应用是否可用。' };
       if (isShortcut(entry.target)) {
         const metadata = resolved.get(canonical(entry.target));
-        if (!metadata || metadata.error || !metadata.resolvedTarget) return { id: entry.id, status: 'unverified', reason: '快捷方式存在，系统应用或特殊目标无法直接检查。' };
-        const fresh = { ...entry, resolvedTarget: metadata.resolvedTarget, arguments: metadata.arguments || '', shortcutName: entry.shortcutName || path.win32.basename(entry.target, '.lnk') };
+        if (!metadata || metadata.error) return { id: entry.id, status: 'unverified', reason: '快捷方式存在，系统应用或特殊目标无法直接检查。' };
+        const shortcutMetadata = { resolvedTarget: metadata.resolvedTarget || '', arguments: metadata.arguments || '', iconLocation: metadata.iconLocation || '', workingDirectory: metadata.workingDirectory || '', shortcutName: entry.shortcutName || path.win32.basename(entry.target, '.lnk') };
+        const fresh = { ...entry, ...shortcutMetadata };
         remember(fresh);
+        if (!metadata.resolvedTarget) return { id: entry.id, status: 'unverified', reason: '快捷方式存在，系统应用或特殊目标无法直接检查。', ...shortcutMetadata };
         try {
           if (validateTarget(metadata.resolvedTarget).kind !== 'local') throw new Error('special target');
-        } catch { return { id: entry.id, status: 'unverified', reason: '快捷方式指向 Windows 特殊目标。' }; }
+        } catch { return { id: entry.id, status: 'unverified', reason: '快捷方式指向 Windows 特殊目标。', ...shortcutMetadata }; }
         const targetStatus = await statResult(metadata.resolvedTarget);
-        return { id: entry.id, status: targetStatus.status, reason: targetStatus.status === 'missing' ? '快捷方式仍在，但它指向的程序已不存在。' : targetStatus.status === 'ok' ? '快捷方式与目标均存在。' : '目标存在性无法验证。', resolvedTarget: metadata.resolvedTarget, arguments: metadata.arguments || '', shortcutName: fresh.shortcutName };
+        return { id: entry.id, status: targetStatus.status, reason: targetStatus.status === 'missing' ? '快捷方式仍在，但它指向的程序已不存在。' : targetStatus.status === 'ok' ? '快捷方式与目标均存在。' : '目标存在性无法验证。', ...shortcutMetadata };
       }
       return { id: entry.id, status: 'ok', reason: '目标存在。' };
     });
@@ -348,14 +413,14 @@ function createShortcutService({ shell, app, nativeImage } = {}) {
     for (const entry of missing) {
       const candidate = chooseRepairCandidate(entry, candidates);
       if (candidate) {
-        repairs.push({ id: entry.id, target: candidate.target, resolvedTarget: candidate.resolvedTarget || candidate.target, arguments: candidate.arguments || '', shortcutName: candidate.shortcutName || candidate.name, needsRelink: false, ...(candidate.icon ? { icon: candidate.icon } : {}) });
+        repairs.push({ id: entry.id, target: candidate.target, resolvedTarget: candidate.resolvedTarget || candidate.target, arguments: candidate.arguments || '', iconLocation: candidate.iconLocation || '', workingDirectory: candidate.workingDirectory || '', shortcutName: candidate.shortcutName || candidate.name, needsRelink: false, ...(candidate.icon ? { icon: candidate.icon } : {}) });
       } else unresolved.push({ id: entry.id, status: 'missing', reason: '未找到唯一且可确认的同一应用，请手动重新关联。' });
     }
     unresolved.push(...report.results.filter(result => result.status === 'unverified'));
     return { repairs, unresolved };
   }
 
-  return { scan, pickEntries, launch, reveal, inspect, repair };
+  return { scan, pickEntries, launch, reveal, inspect, repair, icons };
 }
 
-module.exports = { createShortcutService, validateTarget, validateEntry, validateEntries, identityKey, shortcutSource, chooseRepairCandidate, runPowerShell };
+module.exports = { createShortcutService, validateTarget, validateEntry, validateEntries, identityKey, shortcutSource, parseIconLocation, chooseRepairCandidate, runPowerShell };
