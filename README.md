@@ -1,60 +1,109 @@
-# 角落启动器 · Corner Launcher
+<div align="center">
 
-把常用应用放进桌面左上角。点击小动物或按 **Alt + K**，展开带动画的应用面板；用拖动、分组和拼音搜索整理你的 Windows 快捷方式。
+<img src="desktop/renderer/assets/pig-user-transparent.png" width="88" alt="瞌睡小猪">
 
-[下载 Windows 版](https://github.com/YXK555/corner-launcher/releases/latest) · [版本说明](docs/release-notes.md) · [反馈问题](https://github.com/YXK555/corner-launcher/issues)
+# 角落启动器
+### 常用应用，住进桌面的一角。
 
-## 安装与开始使用
+一个带小动物入口的 Windows 快捷方式工具。<br>
+轻点展开，拖动整理，用拼音快速找到想打开的应用。
 
-适用于 **Windows 10 / 11 x64**。在 Releases 下载以下任一文件：
+[**下载 Windows 版**](https://github.com/YXK555/corner-launcher/releases/latest) · [使用指南](docs/usage.md) · [反馈问题](https://github.com/YXK555/corner-launcher/issues)
 
-| 文件 | 用途 |
+![平台](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-285b54?style=flat-square)
+![版本](https://img.shields.io/github/v/release/YXK555/corner-launcher?style=flat-square&color=285b54)
+![代码许可](https://img.shields.io/badge/Code-MIT-285b54?style=flat-square)
+
+</div>
+
+![展开后的启动器：小猪入口、搜索、应用图标与分组](docs/images/launcher-overview.png)
+
+> 截图来自实际应用界面，使用独立演示布局与示例壁纸，没有包含个人桌面内容。图标和名称随你导入的快捷方式变化。
+
+## 留在角落，随时打开
+
+| 轻点即达 | 顺手整理 | 按习惯使用 |
+| --- | --- | --- |
+| 入口支持置顶，其他窗口最大化时也能唤起；支持 **Alt + K**。 | 直接拖动两两换位，高度重叠时合并分组，无需进入整理模式。 | 名称、全拼、拼音首字母和自定义简称，都能用来查找应用。 |
+| 无边框图标与柔和边缘的磨砂背景，展开、收起都有动画。 | 撤销与重做保留最近 50 步，单个成员可移出分组。 | 本地保存布局，支持备份、恢复与快捷方式检查修复。 |
+
+## 把相关应用放在一起
+
+![系统工具分组的实际界面](docs/images/launcher-group.png)
+
+点击分组封面进入，直接编辑组名。组内点击空白处回到主界面；右键成员可移出分组。只剩一个应用时，分组自动解散。
+
+## 给你的角落一点个性
+
+![右侧设置面板与图标布局](docs/images/launcher-settings.png)
+
+七种小动物可选，还能调整入口透明度、图标大小、间距、文字、虚化强度和动画速度。设置固定在屏幕右侧。
+
+<p align="center">
+<img src="desktop/renderer/assets/pig-user-transparent.png" height="55" alt="小猪">
+<img src="desktop/renderer/assets/mascot-rabbit.png" height="55" alt="兔子">
+<img src="desktop/renderer/assets/mascot-cat.png" height="55" alt="猫咪">
+<img src="desktop/renderer/assets/mascot-bear.png" height="55" alt="小熊">
+<img src="desktop/renderer/assets/mascot-duck.png" height="55" alt="小鸭">
+<img src="desktop/renderer/assets/mascot-panda.png" height="55" alt="熊猫">
+<img src="desktop/renderer/assets/mascot-fox.png" height="55" alt="狐狸">
+</p>
+
+## 三步开始使用
+
+**① 下载并启动**
+
+适用于 **Windows 10 / 11 x64**。在 [Releases](https://github.com/YXK555/corner-launcher/releases/latest) 选择：
+
+| 文件 | 使用方式 |
 | --- | --- |
-| `Corner-Launcher-0.1.0-x64.exe` | 安装版，可选择安装目录，以当前用户安装 |
-| `Corner-Launcher-0.1.0-x64.zip` | 免安装版，解压后运行 `Corner Launcher.exe` |
-| `SHA256SUMS.txt` | 对照下载文件的 SHA-256 校验值 |
+| [安装版 · EXE](https://github.com/YXK555/corner-launcher/releases/download/v0.1.0/Corner-Launcher-0.1.0-x64.exe) | 运行安装程序，可选择安装目录 |
+| [免安装版 · ZIP](https://github.com/YXK555/corner-launcher/releases/download/v0.1.0/Corner-Launcher-0.1.0-x64.zip) | 完整解压后运行 `Corner Launcher.exe` |
+| [SHA-256 校验文件](https://github.com/YXK555/corner-launcher/releases/download/v0.1.0/SHA256SUMS.txt) | 核对下载文件完整性 |
 
-首版安装包尚未进行代码签名，Windows 可能显示下载信誉或发布者提示。请核对本仓库来源与校验值，自行决定是否运行；无需关闭系统防护。ZIP 中的所有文件应放在同一目录。
+当前安装包尚未签名，Windows 可能显示发布者或下载信誉提示；请核对来源与校验值，无需关闭系统防护。
 
-1. 启动后，点击左上角的 64px 小动物入口，或按 **Alt + K**。
-2. 点击 **＋**，扫描当前用户与公共桌面、开始菜单中的 `.lnk` / `.url`，勾选需要导入的项目。
-3. 点击图标打开应用。也可添加文件、文件夹、HTTP/HTTPS 网址，或把文件拖入展开区域。
-4. 在分组内点击空白处返回主界面；主界面点击空白处收起。**Esc** 关闭当前面板或收起启动器。要完全退出，请使用系统托盘菜单。
+**② 收进常用入口**
 
-移除一个入口只会修改启动器布局，不会删除原文件。开机启动默认关闭，可在设置中自行开启。
+首次启动可扫描桌面和开始菜单，勾选需要的快捷方式。以后点击 **＋** 继续添加，也支持文件、文件夹和网址。
 
-## 使用方式
+**③ 按你的方式整理**
 
-| 操作 | 效果 |
+拖到另一图标附近，看到目标让位后松手即可交换；高度重叠、目标缩小时松手即可成组。
+
+## 常用操作速查
+
+| 想做什么 | 怎么操作 |
 | --- | --- |
-| 输入名称、全拼、拼音首字母或搜索简称 | 搜索应用及分组内成员 |
-| 直接拖动图标 | 目标让位时松开，交换位置 |
-| 拖动至较高重叠，目标缩小时松开 | 合并为分组；重叠阈值可调整 |
-| 点击分组封面 / 编辑组名 | 进入分组 / 重命名 |
-| 右键分组成员，选择移出分组 | 回到主界面；只剩一个成员时自动解散分组 |
-| 右键应用 | 查看属性、设置搜索简称、管理员启动、打开文件位置 |
-| **Ctrl + Z** / **Ctrl + Shift + Z** | 撤销 / 重做布局操作，保留本次运行最近 50 步 |
+| 展开 / 收起 | 点击左上角小动物，或按 **Alt + K** |
+| 搜索 | 输入名称、全拼、首字母或自定义简称 |
+| 管理员启动 / 打开文件位置 | 右键应用，选择对应操作 |
+| 从组中移出一个图标 | 在组内右键，选择「移出分组」 |
+| 撤销 / 重做 | **Ctrl + Z** / **Ctrl + Shift + Z** |
+| 返回 / 关闭面板 | 点击空白处；**Esc** 关闭当前面板或收起 |
+| 备份 / 恢复布局 | 设置中导出 / 导入 JSON |
+| 完全退出 | 右键系统托盘图标，选择退出 |
 
-管理员启动仅适用于程序或程序快捷方式，由 Windows 显示权限提示。网址不支持管理员启动和本地文件位置。搜索状态下先清空搜索，再调整排序。
+移除入口**不会删除原文件**。开机启动默认关闭，可在安装版设置中开启。
 
-设置支持七种入口图案、透明度、入口置顶、图标尺寸、间距、文字、区域虚化、动画速度和分组封面。支持导出、导入 JSON 布局备份；导入会替换当前布局，可撤销。备份中的路径属于原电脑，换电脑后可能需要重新绑定。
+[阅读完整使用指南 →](docs/usage.md)
 
-磨砂背景只覆盖启动器区域，带有柔和的羽化边缘，虚化强度可在设置中调整。设置面板固定在屏幕右侧，调整图标大小或间距时保持位置稳定。
+<details>
+<summary><strong>使用前了解：磨砂、数据与当前边界</strong></summary>
 
-## 本地数据与工作边界
+- 磨砂使用每次展开时异步获取的屏幕内存快照，随后淡入；不写入截图文件，展开期间不持续刷新。
+- 应用列表、设置和布局保存在本机。工具没有账号、遥测或云端同步；不上传应用列表、路径或屏幕内容。
+- 导出的 JSON 包含快捷方式名称和路径，分享前请检查；换电脑后部分路径需要重新绑定。
+- 自动修复仅采用唯一可信候选；无法确认时允许手动重新绑定。
+- 当前没有自动更新器，仅提供 Windows x64 安装包。
+- [版本说明](docs/release-notes.md) · [性能对照与测量限制](docs/performance-report.md)
 
-- 应用列表、布局、简称和设置保存在本机。配置通过临时文件替换写入，并保留上一份有效配置作为恢复备份。
-- 应用没有账号、遥测或云端同步，不上传应用列表、路径或屏幕内容。打开网址会交给默认浏览器，目标应用自身的网络行为由其决定。
-- 点击后立即展开图标，磨砂背景使用**每次展开时异步获取的屏幕内存快照**，随后淡入，不保存为截图文件。面板展开期间快照不持续刷新，下次展开时更新。
-- 快捷方式修复检查真实目标，仅在找到唯一可信候选时自动更新。目标不明确、权限不足或特殊系统快捷方式会保留状态并允许手动重新绑定，不凭名称猜测替换。
-- HTTP/HTTPS `.url` 作为网址导入；Steam 等自定义协议 `.url` 保留为本地快捷方式，由 Windows 打开。特殊系统目标不一定能直接验证。
-- 首版面向 Windows x64；未提供 macOS、Linux 或 Windows ARM64 安装包，也没有自动更新器。
+</details>
 
-导出的 JSON 包含你选择的快捷方式路径和名称，分享前请检查内容。
+<details>
+<summary><strong>开发者：从源码运行与构建</strong></summary>
 
-## 从源码运行和构建
-
-在 Windows x64 上安装 Node.js 24 与 npm，然后在仓库目录执行：
+Windows x64，Node.js 24：
 
 ```powershell
 npm ci
@@ -62,22 +111,21 @@ npm test
 npm start
 ```
 
-生成 NSIS 安装包和 ZIP：
+使用 `npm run dist` 生成安装包和 ZIP，产物位于 `release/`。GitHub Actions 会测试并构建；推送与包版本一致的 `v*` 标签后自动发布。
 
-```powershell
-npm run dist
-```
+</details>
 
-产物位于 `release/`。依赖版本记录在 `package-lock.json`，运行时为 Electron；首次安装依赖与构建需要下载相应工具。
+## 分享与反馈
 
-GitHub Actions 会在 `main` 提交、Pull Request 和手动触发时测试并构建 Windows 产物。推送与 `package.json` 版本一致的 `v*` 标签后，工作流会发布安装包、ZIP 和 SHA-256 校验文件。发布说明维护在 [`docs/release-notes.md`](docs/release-notes.md)。构建与发布使用独立任务，发布任务才拥有写入 Release 的权限。
+喜欢这种桌面整理方式，可以把 [下载页](https://github.com/YXK555/corner-launcher/releases/latest) 分享给朋友，或点一个 **Star**。
 
-## 许可与素材
+遇到问题，请在 [Issues](https://github.com/YXK555/corner-launcher/issues) 附上 Windows 版本、启动器版本和复现步骤；截图前请遮住私人信息。
 
-本项目原创程序代码以 [MIT License](LICENSE) 发布。第三方库及图像素材的来源与范围见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。MIT 声明不代表对用户提供图像、第三方商标或其他第三方素材拥有重新授权权利。
-
-小猪图由项目发起者提供；另外六种动物为项目制作过程中生成的 AI 图像。图像来源说明与程序代码许可证分开记录。
+程序代码采用 [MIT](LICENSE) 许可。小猪为用户提供的素材，其余六种动物为项目制作时生成的 AI 图像；素材与第三方组件的来源及权利范围见 [素材说明](THIRD_PARTY_NOTICES.md)。
 
 ---
 
-A small Windows app launcher with animated groups, drag-to-swap organization, pinyin search, and a floating mascot entry. Runs locally; Windows 10/11 x64. See Releases for unsigned installer and ZIP builds.
+<div align="center">
+A small Windows launcher with a floating mascot, animated groups and pinyin search.<br>
+Built for a quieter desktop.
+</div>
