@@ -133,7 +133,11 @@ test('real icons and inspect flows share parsing while still checking current ta
     let input = '';
     child.stdin = new Writable({ write(chunk, _encoding, done) { input += chunk;done(); }, final(done) {
       const request = JSON.parse(input);calls.push(request);
-      setImmediate(() => { child.stdout.end(JSON.stringify({ items: request.paths.map(metadata) }));child.emit('close', 0); });done();
+      setImmediate(() => {
+        assert.ok(['resolve', 'icons'].includes(request.operation));
+        const items = request.operation === 'resolve' ? request.paths.map(metadata) : [];
+        child.stdout.end(JSON.stringify({ items }));child.emit('close', 0);
+      });done();
     } });
     return child;
   } };
@@ -143,11 +147,13 @@ test('real icons and inspect flows share parsing while still checking current ta
   const service = context.module.exports.createShortcutService({ app: { getFileIcon: async () => ({ isEmpty: () => false, toDataURL: () => 'data:image/png;base64,AQ==' }) } });
   const entries = [a, b].map((target, index) => ({ id: `custom-${index}`, name: String(index), kind: 'file', target }));
   const [icons, report] = await Promise.all([service.icons(entries), service.inspect([...entries].reverse())]);
-  assert.equal(calls.length, 1);assert.equal(calls[0].operation, 'resolve');
+  assert.deepEqual(calls.map(request => request.operation), ['resolve', 'icons']);
   assert.deepEqual(Array.from(icons, result => result.id), ['custom-0', 'custom-1']);
   assert.deepEqual(Array.from(report.results, result => result.id), ['custom-1', 'custom-0']);
   assert.ok(report.results.every(result => result.status === 'ok'));
   await fs.rm(metadata(a).resolvedTarget);
   const checked = await service.inspect(entries);
-  assert.equal(checked.results[0].status, 'missing');assert.equal(calls.length, 1);
+  assert.equal(checked.results[0].status, 'missing');
+  await service.icons(entries);
+  assert.equal(calls.length, 2, 'metadata and high resolution icon lookups are both cached');
 });

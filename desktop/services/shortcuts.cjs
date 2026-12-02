@@ -244,15 +244,25 @@ function createShortcutService({ shell, app, nativeImage } = {}) {
   const entryId = target => `custom-${crypto.createHash('sha256').update(target).digest('hex').slice(0, 24)}`;
 
   const resourceKey = resource => canonical(resource.path) + ',' + resource.index;
+  function iconResources(entry) {
+    if (entry.kind === 'url') return [];
+    const candidates = [parseIconLocation(entry.iconLocation)];
+    for (const target of [entry.resolvedTarget, entry.target]) {
+      if (typeof target === 'string' && /\.(?:exe|dll|ico)$/i.test(target)) candidates.push(parseIconLocation(target));
+    }
+    return [...new Map(candidates.filter(Boolean).map(resource => [resourceKey(resource), resource])).values()];
+  }
   async function primeResourceIcons(entries) {
     const pending = new Map();
     for (const entry of entries) {
-      const resource = parseIconLocation(entry.iconLocation);
-      if (resource && !resourceIconCache.has(resourceKey(resource))) pending.set(resourceKey(resource), resource);
+      for (const resource of iconResources(entry)) {
+        if (!resourceIconCache.has(resourceKey(resource))) pending.set(resourceKey(resource), resource);
+      }
     }
     const resources = [...pending.values()];
-    for (let index = 0; index < resources.length; index += 500) {
-      const batch = resources.slice(index, index + 500);
+    // A batch stays below the 16 MB bridge limit even with detailed 256 px icons.
+    for (let index = 0; index < resources.length; index += 64) {
+      const batch = resources.slice(index, index + 64);
       for (const resource of batch) resourceIconCache.set(resourceKey(resource), null);
       try {
         const response = await runPowerShell('icons', { items: batch });
@@ -265,8 +275,9 @@ function createShortcutService({ shell, app, nativeImage } = {}) {
     if (entry.kind === 'url') return entry;
     const key = [entry.target, entry.resolvedTarget || '', entry.iconLocation || ''].map(canonical).join('\u0000');
     if (iconCache.has(key)) return { ...entry, icon: iconCache.get(key) };
-    const resource = parseIconLocation(entry.iconLocation);
-    const extracted = resource && resourceIconCache.get(resourceKey(resource));
+    const resources = iconResources(entry);
+    const resource = resources[0];
+    const extracted = resources.map(value => resourceIconCache.get(resourceKey(value))).find(Boolean);
     if (extracted) {
       if (iconCache.size >= 1000) iconCache.delete(iconCache.keys().next().value);
       iconCache.set(key, extracted); return { ...entry, icon: extracted };

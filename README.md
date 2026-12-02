@@ -57,9 +57,9 @@
 
 | 文件 | 使用方式 |
 | --- | --- |
-| [安装版 · EXE](https://github.com/YXK555/corner-launcher/releases/download/v0.1.0/Corner-Launcher-0.1.0-x64.exe) | 运行安装程序，可选择安装目录 |
-| [免安装版 · ZIP](https://github.com/YXK555/corner-launcher/releases/download/v0.1.0/Corner-Launcher-0.1.0-x64.zip) | 完整解压后运行 `Corner Launcher.exe` |
-| [SHA-256 校验文件](https://github.com/YXK555/corner-launcher/releases/download/v0.1.0/SHA256SUMS.txt) | 核对下载文件完整性 |
+| [安装版 · EXE](https://github.com/YXK555/corner-launcher/releases/download/v0.1.1/Corner-Launcher-0.1.1-x64.exe) | 运行安装程序，可选择安装目录 |
+| [免安装版 · ZIP](https://github.com/YXK555/corner-launcher/releases/download/v0.1.1/Corner-Launcher-0.1.1-x64.zip) | 完整解压后运行 `Corner Launcher.exe` |
+| [SHA-256 校验文件](https://github.com/YXK555/corner-launcher/releases/download/v0.1.1/SHA256SUMS.txt) | 核对下载文件完整性 |
 
 当前安装包尚未签名，Windows 可能显示发布者或下载信誉提示；请核对来源与校验值，无需关闭系统防护。
 

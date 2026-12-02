@@ -23,8 +23,12 @@ Scanned entries also include `source: 'desktop' | 'startmenu'`, based on Windows
 known-folder locations rather than directory names (including redirected folders).
 
 Icon extraction first respects an explicit `.lnk` icon resource and its signed
-resource index, using Windows `ExtractIconEx` in the JSON-only PowerShell bridge.
-It then tries the resolved executable through Electron, and uses the `.lnk` file
+resource index, using Windows `SHDefExtractIcon` to request a 256 px image in the
+JSON-only PowerShell bridge. Executables and ICO files without an explicit icon
+location use the same high-resolution extraction. Detailed PNGs are reduced to
+192 px only when needed to fit the existing persisted icon size limit. Requests
+are cached and batched in groups of 64 to stay below the bridge response limit.
+Electron file icons remain a fallback, and the service uses the `.lnk` file
 itself only as a last fallback. Both imported entries and later `icons()` calls use
 the same resolution order; a nonempty generic shortcut icon cannot mask the real
 program icon. Resource PNGs remain in memory and no icon files are written by the

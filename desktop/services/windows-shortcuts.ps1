@@ -39,24 +39,31 @@ $response = switch ($request.operation) {
 using System;
 using System.Runtime.InteropServices;
 public static class ShortcutIconResource {
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "ExtractIconExW")]
-    public static extern uint ExtractIconEx(string file, int index, [Out] IntPtr[] large, [Out] IntPtr[] small, uint count);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "SHDefExtractIconW")]
+    public static extern int ExtractIcon(string file, int index, uint flags, out IntPtr large, IntPtr small, uint size);
     [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr handle);
 }
 '@
     $items = @()
     foreach ($resource in @($request.items)) {
       $item = @{ path = [string]$resource.path; index = [int]$resource.index }
-      $large = [IntPtr[]]::new(1); $small = [IntPtr[]]::new(1)
+      $large = [IntPtr]::Zero
       $icon = $null; $bitmap = $null; $stream = $null
       try {
         if (Test-Path -LiteralPath $resource.path -PathType Leaf) {
-          $count = [ShortcutIconResource]::ExtractIconEx([string]$resource.path, [int]$resource.index, $large, $small, 1)
-          if ($count -gt 0 -and $large[0] -ne [IntPtr]::Zero) {
-            $icon = [Drawing.Icon]::FromHandle($large[0])
+          # Request the embedded high-resolution frame, not the 32 px system large icon.
+          $result = [ShortcutIconResource]::ExtractIcon([string]$resource.path, [int]$resource.index, 0, [ref]$large, [IntPtr]::Zero, 256)
+          if ($result -eq 0 -and $large -ne [IntPtr]::Zero) {
+            $icon = [Drawing.Icon]::FromHandle($large)
             $bitmap = $icon.ToBitmap()
             $stream = [IO.MemoryStream]::new()
             $bitmap.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+            # Keep detailed images below the existing 200 KB data-URL persistence limit.
+            if ($stream.Length -gt 149000) {
+              $scaled = [Drawing.Bitmap]::new($bitmap, [Drawing.Size]::new(192, 192))
+              $bitmap.Dispose(); $bitmap = $scaled; $stream.SetLength(0)
+              $bitmap.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+            }
             $item.icon = 'data:image/png;base64,' + [Convert]::ToBase64String($stream.ToArray())
           }
         }
@@ -65,8 +72,7 @@ public static class ShortcutIconResource {
         if ($stream) { $stream.Dispose() }
         if ($bitmap) { $bitmap.Dispose() }
         if ($icon) { $icon.Dispose() }
-        if ($large[0] -ne [IntPtr]::Zero) { [void][ShortcutIconResource]::DestroyIcon($large[0]) }
-        if ($small[0] -ne [IntPtr]::Zero) { [void][ShortcutIconResource]::DestroyIcon($small[0]) }
+        if ($large -ne [IntPtr]::Zero) { [void][ShortcutIconResource]::DestroyIcon($large) }
       }
       $items += $item
     }
