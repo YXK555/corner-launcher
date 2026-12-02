@@ -94,7 +94,7 @@ function writeShortcut(link, target, argumentsValue = '', iconLocation = '') {
 }
 
 test('real .lnk import retains launch arguments and detects a deleted target', { skip: process.platform !== 'win32' }, async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'launcher-native-'));
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'launcher-native-')));
   try {
     const target = path.join(dir, 'Sample.exe');
     const link = path.join(dir, "Sample '; $() ` &.lnk");
@@ -115,7 +115,7 @@ test('real .lnk import retains launch arguments and detects a deleted target', {
 });
 
 test('shortcut icons prefer the resolved program instead of a nonempty generic .lnk icon', { skip: process.platform !== 'win32' }, async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'launcher-native-'));
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'launcher-native-')));
   try {
     const target = path.join(dir, 'Sample.exe'), link = path.join(dir, 'Sample.lnk');
     await fs.writeFile(target, 'fixture never launched');writeShortcut(link, target);
